@@ -1,0 +1,7 @@
+{
+  "name": "ai-office",
+  "displayName": "AI Office",
+  "version": "0.1.0",
+  "description": "Shows this session and its subagents as robots at desks in the 3D office",
+  "author": { "name": "StarDominion" }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "ai-office",
+  "owner": { "name": "StarDominion" },
+  "description": "A 3D office for your Claude Code sessions",
+  "plugins": [
+    {
+      "name": "ai-office",
+      "source": "./plugin",
+      "description": "Shows this session and its subagents as robots at desks in the 3D office"
+    }
+  ]
+}
