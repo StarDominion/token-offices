@@ -2,6 +2,8 @@
 
 A 3D office for Claude Code, on a plot of land in a city. It starts as one room on the ground floor, and the tokens your agents write pay for making it bigger. You hire robots, and they work on your sessions and subagents: the monitor on a robot's desk shows the real console, so walk up and type.
 
+The claude plugin (and soon codex and other harnesses support) uses hooks to track output tokens, new sessions/agents, and other info it needs. You can review the source before running.
+
 ![The office from above: robots at their desks, a break room, and the list of robots and their tasks](docs/images/office.webp)
 
 | | |
