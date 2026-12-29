@@ -4,6 +4,8 @@ A 3D office for Claude Code, on a plot of land in a city. It starts as one room 
 
 The claude plugin (and soon codex and other harnesses support) uses hooks to track output tokens, new sessions/agents, and other info it needs. You can review the source before running.
 
+Feel free to copy, modify, or vibe code your own version of it. At this point It's pointless to even try to stop copies, and instead make better ones.
+
 ![The office from above: robots at their desks, a break room, and the list of robots and their tasks](docs/images/office.webp)
 
 | | |
@@ -136,3 +138,9 @@ cd bridge && npm test          # the bridge, with a stand-in for Claude Code
 node office/test/run.mjs       # the whole office, without opening a window or touching your mouse
 node office/test/run.mjs idle  # one part of it: smoke, crew, robots, desks, idle, building, shredder, painting or board
 ```
+
+## Future plans
+
+- Multiplayer servers, where you can connect with your friends and see their robots working, only replicate things like robot states, not terminals or anything. 
+- More in depth building system
+- Long term goals that cost lots of tokens, so like statues, etc.
