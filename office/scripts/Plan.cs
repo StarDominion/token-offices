@@ -80,11 +80,13 @@ public partial class Plan : Node3D
     public static string BoardsFile => Path.Combine(Bridge.Home, "boards.json");
 
     /// <summary>
-    /// In Monitor, building costs nothing. That office is another one than the office of Play, with files of its
-    /// own, so that nothing can be built for free there and sold here.
+    /// In Monitor, building costs nothing. Its offices are not those of Play, so that nothing can be built for
+    /// free there and sold here.
     /// </summary>
     public bool IsMonitor;
-    private string Own(string file) => IsMonitor ? Path.Combine(Bridge.Home, "monitor", Path.GetFileName(file)) : file;
+    /// <summary>Where the save that is open keeps its files.</summary>
+    public string Folder = Bridge.Home;
+    private string Own(string file) => Path.Combine(Folder, Path.GetFileName(file));
 
     private readonly bool[,,] _tiles = new bool[Levels, Tiles, Tiles];
     private readonly Dictionary<Edge, WallKind> _walls = new();

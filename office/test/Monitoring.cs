@@ -15,16 +15,6 @@ public partial class Monitoring : OfficeTest
 
     private const string Layout = "layout.json", Robots = "robots.json";
 
-    /// <summary>Closes the office and opens it again, with the same bridge.</summary>
-    private async Task Reopen(string mode)
-    {
-        _office.Bridge.Close();
-        _office.QueueFree();
-        await Pause(0.5);
-        OpenOffice();
-        PressButton(mode);
-    }
-
     protected override async Task Run()
     {
         // An office of Play from earlier, with a second robot and something that was bought.

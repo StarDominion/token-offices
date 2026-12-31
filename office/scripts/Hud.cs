@@ -24,8 +24,9 @@ public partial class Hud : CanvasLayer
     /// <summary>One storey up (1) or down (-1).</summary>
     public event Action<int>? StoreyChanged;
     public event Action<bool>? OutsideToggled, RosterMinimized;
-    /// <summary>True for Monitor, false for Play.</summary>
-    public event Action<bool>? ModeChosen;
+    public event Action<SaveSlot>? SaveChosen;
+    /// <summary>A new save with this name, in Monitor if true and in Play if false.</summary>
+    public event Action<string, bool>? SaveWanted;
 
     private static readonly Color Ink = new("e6eaf2"), Muted = new("98a3b5");
     public static readonly Color Gold = new("ffd479");
@@ -38,7 +39,7 @@ public partial class Hud : CanvasLayer
     };
 
     private readonly Control _root = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
-    private PanelContainer _top = null!, _rosterPanel = null!, _buildBar = null!, _deskBar = null!, _boardBar = null!, _dialog = null!, _confirm = null!, _pictureDialog = null!, _card = null!, _modes = null!;
+    private PanelContainer _top = null!, _rosterPanel = null!, _buildBar = null!, _deskBar = null!, _boardBar = null!, _dialog = null!, _confirm = null!, _pictureDialog = null!, _card = null!, _modes = null!, _newSave = null!;
     private Label _summary = null!, _deskTitle = null!, _deskHint = null!, _boardHint = null!, _confirmText = null!, _walkHint = null!, _rosterTitle = null!, _money = null!, _storey = null!, _buildHint = null!;
     private VBoxContainer _roster = null!, _rosterBody = null!, _toasts = null!;
     private readonly List<Button> _paints = new();
@@ -53,7 +54,13 @@ public partial class Hud : CanvasLayer
     private Label _pictureNote = null!;
     private FileDialog _browser = null!;
     private Label _taskTitle = null!;
-    private Button _cardTask = null!, _playButton = null!, _monitorButton = null!, _startOver = null!;
+    private Button _cardTask = null!, _startOver = null!;
+    /// <summary>What the start screen has for Monitor (true) and for Play (false).</summary>
+    private readonly Dictionary<bool, (ItemList List, Button Button)> _saveLists = new();
+    private List<SaveSlot> _saves = new();
+    private Label _newSaveTitle = null!;
+    private LineEdit _saveName = null!;
+    private bool _wantsMonitor;
     /// <summary>Every agent has a robot of its own, and nothing costs anything.</summary>
     private bool _monitor;
     /// <summary>One thing in the build bar. Tools that sell have no price.</summary>
@@ -252,7 +259,7 @@ public partial class Hud : CanvasLayer
         _monitor = on;
         _hire.Visible = !on;
         _money.TooltipText = on
-            ? "All tokens that Claude Code and Codex have written on this computer since you first opened the office,\nless what robots lost in Play by doing several things at once. In Play you can spend them.\nWhat they read does not count."
+            ? "All tokens that Claude Code and Codex have written on this computer since you began this save,\nless what robots lost in Play by doing several things at once. In Play you can spend them.\nWhat they read does not count."
             : "Tokens to build with. Every token that Claude Code or Codex writes on this computer is added,\nless 25% for each extra task that a robot does at the same time.\nWhat it reads does not count.";
         _taskTitle.Text = on ? "Start an agent" : "Give a robot a task";
         _startOver.TooltipText = on ? "Take everything away and begin again with the first office" : "Sell everything and begin again with a small office";
@@ -732,7 +739,7 @@ public partial class Hud : CanvasLayer
         AddChild(_browser);
     }
 
-    /// <summary>What the user sees first: a choice between two ways to use the office.</summary>
+    /// <summary>What the user sees first: two ways to use the office, each with the saves there are.</summary>
     private void MakeModes(Node parent)
     {
         _modes = new PanelContainer();
@@ -741,7 +748,7 @@ public partial class Hud : CanvasLayer
         var column = Column(_modes, 18);
         column.AddChild(MakeText("How do you want to use the office?", 21));
         var both = Row(column, 16);
-        Button Add(string name, string text, bool monitor)
+        void Add(string name, string text, bool monitor)
         {
             var panel = new PanelContainer();
             panel.AddThemeStyleboxOverride("panel", Fill(new("1b212d"), 10, 18));
@@ -749,30 +756,87 @@ public partial class Hud : CanvasLayer
             var inside = Column(panel, 12);
             inside.AddChild(MakeText(name, 18, Gold));
             var about = MakeText(text, 14, Muted);
-            about.CustomMinimumSize = new(280, 0);
+            about.CustomMinimumSize = new(320, 0);
             about.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             about.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
             inside.AddChild(about);
-            var button = MakeMainButton(name, () =>
-            {
-                CloseDialog();
-                ModeChosen?.Invoke(monitor);
-            });
+            var list = new ItemList { CustomMinimumSize = new(320, 150) };
+            list.ItemActivated += _ => OpenSave(monitor);
+            inside.AddChild(list);
+            var row = Row(inside);
+            row.AddChild(MakeButton("New save…", "Begin another office. The ones you have stay as they are.", () => AskForName(monitor)));
+            row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+            var button = MakeMainButton(name, () => OpenSave(monitor));
             button.FocusMode = Control.FocusModeEnum.All;
-            inside.AddChild(button);
-            return button;
+            row.AddChild(button);
+            _saveLists[monitor] = (list, button);
         }
-        _monitorButton = Add("Monitor", "Every agent gets a robot of its own, which shows what that agent has done. Building is free. Tokens are still counted.", true);
-        _playButton = Add("Play", "Start small. The tokens that your agents write pay for robots, rooms and furniture, and robots gain levels by working.", false);
-        column.AddChild(MakeText("Each has its own save, so nothing is lost when you switch. You can choose again every time you open the office.", 13, Muted));
+        Add("Monitor", "Every agent gets a robot of its own, which shows what that agent has done. Building is free. Tokens are still counted.", true);
+        Add("Play", "Start small. The tokens that your agents write pay for robots, rooms and furniture, and robots gain levels by working.", false);
+        column.AddChild(MakeText("Every save is an office of its own. You can choose again every time you open the office.", 13, Muted));
+
+        _newSave = new PanelContainer();
+        _newSave.AddThemeStyleboxOverride("panel", Fill(DialogColor, 14, 22));
+        parent.AddChild(_newSave);
+        column = Column(_newSave, 14);
+        column.AddChild(_newSaveTitle = MakeText("", 21));
+        _saveName = new LineEdit { PlaceholderText = "Name", CustomMinimumSize = new(420, 0), MaxLength = 40, KeepEditingOnTextSubmit = true };
+        _saveName.TextSubmitted += _ => SubmitSave();
+        column.AddChild(_saveName);
+        var buttons = Row(column);
+        buttons.Alignment = BoxContainer.AlignmentMode.End;
+        buttons.AddChild(MakeButton("Back", "Esc", () => BackToSaves()));
+        buttons.AddChild(MakeMainButton("Create", SubmitSave));
     }
 
-    /// <summary>Asks for Monitor or Play. Enter takes what was chosen the last time.</summary>
-    public void AskForMode(bool monitor)
+    private List<SaveSlot> SavesOf(bool monitor) => _saves.Where(s => s.IsMonitor == monitor).ToList();
+
+    private void OpenSave(bool monitor) => SaveChosen?.Invoke(SavesOf(monitor)[_saveLists[monitor].List.GetSelectedItems().FirstOrDefault()]);
+
+    /// <summary>Asks which save to open. Enter takes the one that was open the last time.</summary>
+    public void AskForSave(List<SaveSlot> saves, bool monitor, string lastMonitor, string lastPlay)
     {
         foreach (var c in new Control[] { _top, _rosterPanel, _buildBar, _deskBar, _boardBar, _crosshair, _walkHint }) c.Visible = false;
+        (_saves, _wantsMonitor) = (saves, monitor);
+        foreach (var (mode, (list, _)) in _saveLists)
+        {
+            list.Clear();
+            var own = SavesOf(mode);
+            foreach (var s in own) list.AddItem(s.Changed is { } time ? $"{s.Name}   {Ago(time)}" : s.Name);
+            var last = Math.Max(0, own.FindIndex(s => s.Id == (mode ? lastMonitor : lastPlay)));
+            list.Select(last);
+            Callable.From(list.EnsureCurrentIsVisible).CallDeferred();
+        }
         OpenDialog(_modes);
-        (monitor ? _monitorButton : _playButton).GrabFocus();
+        _saveLists[monitor].Button.GrabFocus();
+    }
+
+    private void AskForName(bool monitor)
+    {
+        _wantsMonitor = monitor;
+        OpenDialog(_newSave);
+        _newSaveTitle.Text = monitor ? "New save in Monitor" : "New save in Play";
+        var names = SavesOf(monitor).Select(s => s.Name).ToHashSet();
+        var number = 2;
+        while (names.Contains($"Office {number}")) number++;
+        _saveName.Text = $"Office {number}";
+        _saveName.GrabFocus();
+        _saveName.SelectAll();
+    }
+
+    /// <summary>From the name of a new save back to the list. False when that was not open.</summary>
+    public bool BackToSaves()
+    {
+        if (!_newSave.Visible) return false;
+        OpenDialog(_modes);
+        _saveLists[_wantsMonitor].Button.GrabFocus();
+        return true;
+    }
+
+    private void SubmitSave()
+    {
+        if (_saveName.Text.Trim() is { Length: > 0 } name) SaveWanted?.Invoke(name, _wantsMonitor);
+        else _saveName.GrabFocus();
     }
 
     /// <summary>What one robot has done so far, and how far it is from the next level.</summary>
@@ -877,6 +941,7 @@ public partial class Hud : CanvasLayer
         _pictureDialog.Visible = which == _pictureDialog;
         _card.Visible = which == _card;
         _modes.Visible = which == _modes;
+        _newSave.Visible = which == _newSave;
     }
 
     public void CloseDialog()

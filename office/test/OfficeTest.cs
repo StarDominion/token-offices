@@ -41,6 +41,16 @@ public abstract partial class OfficeTest : Node
         AddChild(_office);
     }
 
+    /// <summary>Closes the office and opens it again, with the same bridge.</summary>
+    protected async Task Reopen(string mode = "")
+    {
+        _office.Bridge.Close();
+        _office.QueueFree();
+        await Pause(0.5);
+        OpenOffice();
+        if (mode != "") PressButton(mode);
+    }
+
     protected void Check(bool ok, string what)
     {
         GD.Print($"{(ok ? "ok  " : "FAIL")} {what}");

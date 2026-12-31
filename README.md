@@ -35,7 +35,9 @@ The office asks how you want to use it every time it opens. Enter takes what you
 | **Monitor** | Every session and every subagent gets a robot of its own, which leaves when it is done. The robot, its card and the list show what that agent has done: tokens, commands and lines, read from its transcript. Building is free, and nothing is lost when many work at once. There are no levels |
 | **Play** | You start small, and pay for robots, rooms and furniture with the tokens your agents write. Robots gain levels, and lose tokens when they do too much at once |
 
-Each has its own save: another office, with its own whiteboards. Going from one to the other and back changes neither, so what you earned and built in Play is still there. Tokens written while you use Monitor count in full for Play. To change, close the office and open it again; sessions that you leave working come along.
+Both can have as many saves as you like. **New save…** asks for a name and opens a new office; the list has the ones you made before, with when each was last changed. Every save has its own building, whiteboards and robots, and going from one to another changes none of them.
+
+A new save counts tokens from when you make it, and one in Play starts with 125k and one robot. From then on it gets everything your agents write, also while another save is open (then in full). To go to another save, close the office and open it again; sessions that you leave working come along.
 
 What follows is about Play where it speaks of hiring, levels, prices and selling.
 
@@ -157,7 +159,7 @@ codex plugin add ai-office@ai-office
 - `plugin/` is the plugin for Claude Code and Codex. Its hooks tell the bridge about prompts, permission requests and subagents. When the office is closed they do nothing.
 - `office/` (Godot, C#) is the office.
 
-The bridge listens on 127.0.0.1 only and requires a random token, stored in `~/.ai-office/bridge.json`. Anyone who can read that file can type into your sessions. The layout, `boards.json` (the notes on whiteboards), settings, `wallet.json` (tokens earned), `robots.json` (your robots and what they have done) and `bridge.log` are in the same folder. The layout and notes of Monitor are in `monitor/` there. An office from the time it was at the top of a tower moves to the ground floor with everything in it; the old file is kept as `layout.json.tower`.
+The bridge listens on 127.0.0.1 only and requires a random token, stored in `~/.ai-office/bridge.json`. Anyone who can read that file can type into your sessions. The layout, `boards.json` (the notes on whiteboards), settings, `wallet.json` (tokens earned), `robots.json` (your robots and what they have done) and `bridge.log` are in the same folder. The first save of Monitor is in `monitor/` there, and saves that you add are in `saves/`, each with its own layout, notes and robots. To delete one of those, close the office and delete its folder; `save.json` in it has its name. An office from the time it was at the top of a tower moves to the ground floor with everything in it; the old file is kept as `layout.json.tower`.
 
 Outside sessions and subagent screens rely on files Claude Code keeps for itself (`~/.claude/sessions` and the transcripts), and on the session files and locks in `~/.codex`, so an update of either may change how those look. Consoles of sessions started in the office do not depend on them.
 
@@ -166,7 +168,7 @@ Outside sessions and subagent screens rely on files Claude Code keeps for itself
 ```
 cd bridge && npm test          # the bridge, with stand-ins for Claude Code and Codex
 node office/test/run.mjs       # the whole office, without opening a window or touching your mouse
-node office/test/run.mjs idle  # one part of it: smoke, crew, robots, desks, idle, building, shredder, painting, board or monitor
+node office/test/run.mjs idle  # one part of it: smoke, crew, robots, desks, idle, building, shredder, painting, board, monitor or saves
 ```
 
 ## Future plans

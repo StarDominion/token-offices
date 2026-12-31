@@ -7,6 +7,7 @@
 // sessions and type into them, so requests that come from a web page are refused outright.
 import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { OFFICE_HOME, ROOT, STATE_FILE } from './paths.mjs';
@@ -14,6 +15,7 @@ import { Crew } from './crew.mjs';
 import { HARNESSES, Office } from './office.mjs';
 import { Monitor } from './monitor.mjs';
 import { listProjects } from './projects.mjs';
+import { openSave } from './saves.mjs';
 import { Wallet } from './wallet.mjs';
 
 const IDLE_EXIT = 90_000;
@@ -55,18 +57,18 @@ const installed = () => Object.fromEntries(Object.entries(HARNESSES).map(([id, h
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 const robots = () => ({ robots: crew.view(), price: crew.price });
 /** A window in which nobody has chosen a mode yet only needs to hear when to close. */
-const broadcast = msg => { const s = JSON.stringify(msg); for (const ws of clients) if (ws.readyState === 1 && (ws.mode || msg.t === 'quit')) ws.send(s); };
+const broadcast = msg => { const s = JSON.stringify(msg); for (const ws of clients) if (ws.readyState === 1 && (ws.inside || msg.t === 'quit')) ws.send(s); };
 
 /** The ways to use the office, by who works in it. */
-const MODES = { play: () => new Crew(), monitor: () => new Monitor(file => wallet.measure(file)) };
-let mode, crew;
-function run(next) {
-  if (crew) {
-    count(); // what was written until now belongs to the robots from before
-    crew.removeAllListeners();
-  }
-  mode = next;
-  crew = MODES[next]();
+const MODES = { play: folder => new Crew(path.join(folder, 'robots.json')), monitor: () => new Monitor(file => wallet.measure(file)) };
+let save, crew;
+/** What was earned since the save that is open was made. */
+const earned = () => wallet.earned - save.base;
+function run(mode, id = '') {
+  if (crew) count(); // what was written until now belongs to the robots from before
+  save = openSave(mode, id, wallet.earned);
+  crew?.removeAllListeners();
+  crew = MODES[mode](save.folder);
   crew.isWatched = id => [...clients].some(ws => ws.focus === id);
   crew.on('changed', () => broadcast({ t: 'robots', ...robots() }));
   office.employ(crew);
@@ -118,21 +120,21 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
-/** Shows the office to a window, in the mode that it wants. */
-function enter(ws, wanted) {
-  if (!Object.hasOwn(MODES, wanted)) throw new Error(`Unknown mode: ${wanted}`);
-  if (wanted !== mode) {
-    if ([...clients].some(other => other !== ws && other.mode)) throw new Error('The office is already open in the other mode, in another window. Close that one first.');
-    run(wanted);
+/** Shows the office to a window, in the mode and with the save that it wants. */
+function enter(ws, mode, id = '') {
+  if (!Object.hasOwn(MODES, mode)) throw new Error(`Unknown mode: ${mode}`);
+  if (mode !== save.mode || id !== save.id) {
+    if ([...clients].some(other => other !== ws && other.inside)) throw new Error('The office is already open with another save, in another window. Close that one first.');
+    run(mode, id);
   }
-  ws.mode = wanted;
-  send(ws, { t: 'hello', mode, ...installed(), earned: wallet.earned, ...robots(), agents: [...office.agents.values()].map(a => office.view(a)) });
+  ws.inside = true;
+  send(ws, { t: 'hello', mode, save: save.id, ...installed(), earned: earned(), ...robots(), agents: [...office.agents.values()].map(a => office.view(a)) });
   for (const a of office.agents.values()) send(ws, { t: 'screen', id: a.id, ...a.screen.frame(true) });
 }
 
 function command(ws, m) {
   switch (m.t) {
-    case 'mode': enter(ws, m.mode); break;
+    case 'mode': enter(ws, m.mode, m.save); break;
     case 'spawn': {
       const a = office.spawn(m);
       send(ws, { t: 'spawned', id: a.id, ref: m.ref ?? '' });
@@ -164,7 +166,7 @@ wallet.on('earned', files => {
     gain.written += tokens;
     gain.kept += kept;
   }
-  broadcast({ t: 'wallet', earned: wallet.earned, gains });
+  broadcast({ t: 'wallet', earned: earned(), gains });
 });
 
 // The screen you are sitting at updates at 30 fps; the ones across the room do not need to.

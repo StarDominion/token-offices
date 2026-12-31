@@ -210,7 +210,7 @@ test('goes on in the other mode, where every agent has a robot of its own', asyn
     const socket = new WebSocket(`ws://127.0.0.1:${state.port}/?wait`, { headers: { authorization: `Bearer ${state.token}` } });
     socket.on('message', d => got.push(JSON.parse(d)));
     await new Promise(r => socket.on('open', r));
-    return { got, choose: mode => socket.send(JSON.stringify({ t: 'mode', mode })), close: () => socket.close() };
+    return { got, choose: (mode, save) => socket.send(JSON.stringify({ t: 'mode', mode, save })), close: () => socket.close() };
   };
   const hello = c => wait('hello', () => c.got.filter(m => m.t === 'hello').at(-1));
   const file = path.join(tmp, 'home', 'robots.json');
@@ -240,5 +240,29 @@ test('goes on in the other mode, where every agent has a robot of its own', asyn
   assert.equal(again.mode, 'play');
   assert.deepEqual(again.robots.map(r => [r.id, r.name, r.tokens]), before.map(r => [r.id, r.name, r.tokens]));
   assert.equal(again.agents[0].robot, before[0].id);
+
+  // A new save has a robot and a count of its own, from when it was first opened.
+  const folder = path.join(tmp, 'home', 'saves', 'abc123');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'save.json'), JSON.stringify({ name: 'Second', mode: 'play' }));
+  const error = text => wait(text, () => back.got.some(m => m.t === 'error' && m.message.includes(text)));
+  back.choose('play', '../x');
+  await error('not valid');
+  back.choose('play', 'nothere');
+  await error('could not be read');
+  back.choose('monitor', 'abc123');
+  await error('other mode');
+  assert.ok(again.earned > 0);
+  back.choose('play', 'abc123');
+  const second = await wait('the second save', () => back.got.find(m => m.t === 'hello' && m.save === 'abc123'));
+  assert.deepEqual([second.earned, second.robots.length, second.robots[0].tokens, second.agents.length], [0, 1, 0, 1]);
+  fs.appendFileSync(transcript, line({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: 'm9', usage: { output_tokens: 11 }, content: [] } }));
+  await wait('its tokens', () => back.got.filter(m => m.t === 'wallet').at(-1)?.earned === 11);
+  back.choose('play');
+  const first = await wait('the first save', () => back.got.filter(m => m.t === 'hello').length === 3 && back.got.filter(m => m.t === 'hello').at(-1));
+  assert.deepEqual([first.save, first.earned, first.robots[0].tokens], ['', again.earned + 11, before[0].tokens]);
+  back.choose('play', 'abc123');
+  const third = await wait('the second save again', () => back.got.filter(m => m.t === 'hello').length === 4 && back.got.filter(m => m.t === 'hello').at(-1));
+  assert.deepEqual([third.earned, third.robots[0].tokens], [11, 11]);
   back.close();
 });

@@ -1,6 +1,6 @@
 // Runs the tests without a window, each against a private bridge and stand-ins for Claude Code and Codex.
 //   node office/test/run.mjs            all of them, at the same time
-//   node office/test/run.mjs robots     only one: smoke, crew, robots, desks, idle, building, shredder, painting, board or monitor
+//   node office/test/run.mjs robots     only one: smoke, crew, robots, desks, idle, building, shredder, painting, board, monitor or saves
 // Never opens a window, moves the mouse or takes keyboard input.
 // Uses no Claude or Codex usage and touches none of ~/.claude, ~/.codex and ~/.ai-office.
 import crypto from 'node:crypto';
@@ -16,7 +16,7 @@ const godot = process.env.GODOT || JSON.parse(fs.readFileSync(path.join(os.homed
 const scene = process.argv[2];
 if (!scene) {
   // Each test gets its own process and folder, and its output is kept together.
-  const codes = await Promise.all(['smoke', 'crew', 'robots', 'desks', 'idle', 'building', 'shredder', 'painting', 'board', 'monitor'].map(name => new Promise(done => {
+  const codes = await Promise.all(['smoke', 'crew', 'robots', 'desks', 'idle', 'building', 'shredder', 'painting', 'board', 'monitor', 'saves'].map(name => new Promise(done => {
     const child = spawn(process.execPath, [import.meta.filename, name], { stdio: ['ignore', 'pipe', 'pipe'] });
     let text = '';
     for (const pipe of [child.stdout, child.stderr]) pipe.setEncoding('utf8').on('data', d => { text += d; });
@@ -63,7 +63,7 @@ const home = path.join(tmp, 'home');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAIAAABwJOjsAAAAJElEQVR42mNQOOAwIIhh1OJRi0ctHrV41OJRi0ctHrV45FgMAIa2hC5TpAFiAAAAAElFTkSuQmCC', 'base64');
 const GONE = 'http://127.0.0.1:1/gone.png';
 fs.mkdirSync(home);
-const isNew = ['building', 'crew', 'monitor'].includes(scene);
+const isNew = ['building', 'crew', 'monitor', 'saves'].includes(scene);
 if (!isNew) {
   // One robot for each agent that is there already, and one that is free.
   fs.writeFileSync(path.join(home, 'robots.json'), JSON.stringify({ robots: ['Ada', 'Bob', 'Cleo', 'Dot'].map((name, i) => ({ id: String(i + 1), name })) }));

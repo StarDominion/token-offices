@@ -41,8 +41,8 @@ public partial class Main : Node3D
     /// <summary>Counts up, to tell when a download is no longer wanted.</summary>
     private int _pictureRequest;
     private bool _selecting, _rosterDirty = true;
-    /// <summary>The user has chosen between Play and Monitor. Until then there is no office yet.</summary>
-    private bool _begun;
+    /// <summary>The save that the user has chosen, in Play or Monitor. Until then there is no office yet.</summary>
+    private SaveSlot? _save;
     private Vector2 _pressedAt;
     private readonly ConfigFile _settings = new();
 
@@ -66,13 +66,15 @@ public partial class Main : Node3D
         _showOutside = _settings.GetValue("office", "show_outside", true).AsBool();
         Hud.SetOutside(_showOutside);
         Hud.SetRosterMinimized(_settings.GetValue("office", "roster_minimized", false).AsBool());
-        Hud.AskForMode(_settings.GetValue("office", "monitor", false).AsBool());
+        Hud.AskForSave(SaveSlot.All(), _settings.GetValue("office", "monitor", false).AsBool(),
+            _settings.GetValue("office", "save_monitor", "").AsString(), _settings.GetValue("office", "save_play", "").AsString());
 
-        Hud.ModeChosen += Begin;
+        Hud.SaveChosen += Begin;
+        Hud.SaveWanted += BeginNew;
         Bridge.Connected += () =>
         {
             Hud.SetStatus("Connected");
-            if (_begun) TellMode();
+            if (_save != null) TellMode();
         };
         Bridge.Disconnected += OnDisconnected;
         Bridge.Problem += text => Hud.Toast(text, 12);
@@ -114,21 +116,36 @@ public partial class Main : Node3D
     /// Opens the office. In Play, robots are hired and building costs tokens. In Monitor, every agent has a robot
     /// of its own and building is free.
     /// </summary>
-    private void Begin(bool monitor)
+    private void Begin(SaveSlot save)
     {
-        _begun = true;
-        SaveSetting("monitor", monitor);
-        Plan.IsMonitor = monitor;
+        _save = save;
+        SaveSetting("monitor", save.IsMonitor);
+        SaveSetting(save.IsMonitor ? "save_monitor" : "save_play", save.Id);
+        GetWindow().Title = $"AI Office  ·  {save.Name}";
+        Hud.CloseDialog();
+        (Plan.IsMonitor, Plan.Folder) = (save.IsMonitor, save.Folder);
         Plan.Load();
         Rig.ShowAll();
-        Hud.SetMonitor(monitor);
+        Hud.SetMonitor(save.IsMonitor);
         Hud.SetMode(Mode);
         ShowState();
         TellMode();
     }
 
+    private void BeginNew(string name, bool monitor)
+    {
+        try
+        {
+            Begin(SaveSlot.Create(name, monitor));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Hud.Toast($"The new save could not be made: {e.Message}", 8);
+        }
+    }
+
     /// <summary>The bridge answers with everything there is to see.</summary>
-    private void TellMode() => Bridge.Send(new { t = "mode", mode = Plan.IsMonitor ? "monitor" : "play" });
+    private void TellMode() => Bridge.Send(new { t = "mode", mode = _save!.Mode, save = _save.Id });
 
     private void MakeLight()
     {
@@ -258,7 +275,7 @@ public partial class Main : Node3D
         switch (m.GetProperty("t").GetString())
         {
             // A bridge from before one could choose is still running if agents stayed in the office.
-            case "hello" when !m.TryGetProperty("mode", out _):
+            case "hello" when !m.TryGetProperty("save", out _):
                 Bridge.Close();
                 Hud.SetStatus("Not connected");
                 Hud.Toast("An older version still runs in the background. Close the office, end all sessions, and open it again after two minutes.", 15);
@@ -490,7 +507,12 @@ public partial class Main : Node3D
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (e is not InputEventKey { Pressed: true } key || !_begun) return;
+        if (e is not InputEventKey { Pressed: true } key) return;
+        if (_save == null)
+        {
+            if (key.Keycode == Key.Escape && Hud.BackToSaves()) GetViewport().SetInputAsHandled();
+            return;
+        }
         if (Hud.DialogOpen)
         {
             if (key.Keycode != Key.Escape) return;
