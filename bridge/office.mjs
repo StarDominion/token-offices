@@ -2,7 +2,7 @@
 //   managed  a session of Claude Code or Codex, running in a pseudo-terminal owned by this process
 //   watched  a session running somewhere else (VS Code, another terminal); shown read-only
 //   sub      a subagent of either, shown from its own transcript
-// Each of them is a task for one of the robots, see crew.mjs.
+// Each of them is a task for one of the robots, see crew.mjs and monitor.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -32,15 +32,24 @@ export const HARNESSES = {
 const subKey = id => String(id).replace(/^agent-/, '');
 
 export class Office extends EventEmitter {
-  constructor(crew) {
+  constructor() {
     super();
-    this.crew = crew;
-    crew.on('moved', a => this.changed(a));
+    this.crew = null;
     this.agents = new Map();
     this.ended = new Set(); // watched sessions that said goodbye but may linger in the registry
     this.left = new Set();  // the same for Codex, and conversations that a desk has moved on from
     this.noticed = new Map(); // when each open Codex conversation without a desk was first seen
     this.touched = new Map(); // when the file of each Codex subagent was last looked into
+  }
+
+  /** From now on these robots do the work, also what is going on already. */
+  employ(crew) {
+    this.crew = crew;
+    crew.on('moved', a => this.changed(a));
+    for (const a of this.agents.values()) {
+      a.robot = '';
+      crew.take(a);
+    }
   }
 
   // ---- shared -------------------------------------------------------------------------------
@@ -322,11 +331,9 @@ export class Office extends EventEmitter {
   moveTo(a, session) {
     if (a.bound) {
       this.left.add(a.session); // it stays open in the same process
-      this.crew.release(a);
       a.file = a.tail = null;
       a.askedAt = 0;
-      this.set(a, { session, title: '' });
-      this.crew.take(a);
+      this.crew.renew(a, () => this.set(a, { session, title: '' }));
     } else {
       this.crew.rename(a, session);
       a.bound = true;
@@ -431,10 +438,7 @@ export class Office extends EventEmitter {
       a.file = null;
       a.tail = null;
       a.seen = null;
-      // One conversation has ended and another begins, for the same robot.
-      this.crew.release(a);
-      this.set(a, { session, title: '' });
-      this.crew.take(a);
+      this.crew.renew(a, () => this.set(a, { session, title: '' }));
     }
     if (!a) {
       if (name === 'SessionEnd') return;

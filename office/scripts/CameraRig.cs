@@ -48,6 +48,12 @@ public partial class CameraRig : Node3D
         AddChild(Camera);
         _walker.AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = 0.22f, Height = 1.7f }, Position = new(0, 0.87f, 0) });
         AddChild(_walker);
+        ShowAll();
+    }
+
+    /// <summary>Looks at the middle of the office, from far enough away to see all of it.</summary>
+    public void ShowAll()
+    {
         var office = Plan.Extent;
         _target = new(office.GetCenter().X, 0, office.GetCenter().Y);
         _distance = _wantDistance = Mathf.Clamp(MathF.Max(office.Size.X, office.Size.Y * 1.4f), 15, MaxDistance);

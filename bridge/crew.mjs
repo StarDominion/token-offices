@@ -1,4 +1,4 @@
-// The robots of the office. They are hired once and stay; sessions and subagents are the tasks they
+// The robots of the office in Play (monitor.mjs has those of Monitor). They are hired once and stay; sessions and subagents are the tasks they
 // are given. A robot with several tasks at once keeps switching between them, which costs tokens.
 // What each robot has done comes from the hooks and transcripts, so keeping count uses no tokens.
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import { OFFICE_HOME } from './paths.mjs';
 const LOST_PER_TASK = 0.25; // of the tokens, for every task beyond the first
 const PRICE = 50_000;       // of the second robot; every further one costs this much more
 const LEVELS = 10;          // after the last one comes the next prestige
-const NAMES = ['Bolt', 'Pixel', 'Rusty', 'Gizmo', 'Sprocket', 'Widget', 'Cog', 'Dynamo', 'Ratchet', 'Turbo', 'Servo', 'Fizz', 'Piston', 'Nibble', 'Tinker', 'Clank'];
+export const NAMES = ['Bolt', 'Pixel', 'Rusty', 'Gizmo', 'Sprocket', 'Widget', 'Cog', 'Dynamo', 'Ratchet', 'Turbo', 'Servo', 'Fizz', 'Piston', 'Nibble', 'Tinker', 'Clank'];
 const COUNTS = ['paid', 'started', 'ended', 'commands', 'lines', 'tokens'];
 
 /** Only what is being worked on takes a robot's time, not a session that waits for its user. */
@@ -165,6 +165,13 @@ export class Crew extends EventEmitter {
     a.session = session;
     this.open.set(keyOf(a), a.robot);
     this.save();
+  }
+
+  /** One conversation has ended and another begins, for the same robot. */
+  renew(a, change) {
+    this.release(a);
+    change();
+    this.take(a);
   }
 
   /** A task has ended, or was only taken out of the office. */

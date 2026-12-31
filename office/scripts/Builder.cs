@@ -213,7 +213,7 @@ public partial class Builder : Node
             if (i < boxes.Count) (_boxes[i].Scale, _boxes[i].Position) = boxes[i];
         }
         _price.Position = boxes[0].At + new Vector3(0, 1.1f, 0);
-        _price.Text = work.Problem ?? (work.Cost < 0 ? $"+{Money.Text(-work.Cost)}" : Money.Text(work.Cost));
+        _price.Text = work.Problem ?? (Plan.IsMonitor ? "" : work.Cost < 0 ? $"+{Money.Text(-work.Cost)}" : Money.Text(work.Cost));
     }
 
     /// <summary>Does the work that is sketched, if it is possible and paid for.</summary>
@@ -362,7 +362,7 @@ public partial class Builder : Node
         }
     }
 
-    /// <summary>Sells a piece for what it costs. A robot whose desk is sold looks for another one.</summary>
+    /// <summary>Sells a piece for what it costs, or in Monitor just takes it away. A robot whose desk is sold looks for another one.</summary>
     public void Delete(Furniture f)
     {
         Cancel();

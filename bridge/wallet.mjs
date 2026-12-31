@@ -99,6 +99,19 @@ export class Wallet extends EventEmitter {
     if (gains.size) this.emit('earned', gains);
   }
 
+  /** Everything that was done in one transcript up to where it was counted, also before there was an office. */
+  measure(file) {
+    const same = f => (process.platform === 'win32' ? path.resolve(f).toLowerCase() : path.resolve(f));
+    const gain = { tokens: 0, commands: 0, lines: 0 };
+    const t = this.transcripts().find(x => same(x.file) === same(file));
+    if (!t) return gain;
+    const { pending } = this;
+    this.pending = new Map();
+    this.count({ ...t, size: this.read.get(t.name)?.at ?? 0, whole: true }, { at: 0 }, gain);
+    this.pending = pending;
+    return gain;
+  }
+
   count(t, known, gain) {
     while (known.at < t.size) {
       const chunk = Buffer.alloc(Math.min(t.size - known.at, MOST_AT_ONCE));
@@ -130,7 +143,7 @@ export class Wallet extends EventEmitter {
     let entry;
     try { entry = JSON.parse(line.toString('utf8')); } catch { return; }
     const time = Date.parse(entry?.timestamp);
-    if (time < this.since || time < t.born - COPY_AGE) return;
+    if (!t.whole && time < this.since || time < t.born - COPY_AGE) return;
     const parts = Array.isArray(entry?.message?.content) ? entry.message.content : [];
     if (entry?.type === 'user') {
       for (const { tool_use_id: call, is_error: failed } of parts) {
@@ -161,7 +174,7 @@ export class Wallet extends EventEmitter {
     let entry;
     try { entry = JSON.parse(line.toString('utf8')); } catch { return; }
     const p = entry?.payload;
-    if (!p || Date.parse(entry.timestamp) < this.since || p.thread_id !== threadOf(t.name)) return;
+    if (!p || !t.whole && Date.parse(entry.timestamp) < this.since || p.thread_id !== threadOf(t.name)) return;
     if (entry.type === 'token_usage_record') {
       if (known.id === p.response_id) return;
       known.id = p.response_id;

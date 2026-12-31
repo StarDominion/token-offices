@@ -12,6 +12,7 @@ import { WebSocketServer } from 'ws';
 import { OFFICE_HOME, ROOT, STATE_FILE } from './paths.mjs';
 import { Crew } from './crew.mjs';
 import { HARNESSES, Office } from './office.mjs';
+import { Monitor } from './monitor.mjs';
 import { listProjects } from './projects.mjs';
 import { Wallet } from './wallet.mjs';
 
@@ -46,16 +47,35 @@ const allowed = req => {
   return !req.headers.origin && got.length === expected.length && timingSafeEqual(got, expected);
 };
 
-const crew = new Crew();
-const office = new Office(crew);
+const office = new Office();
 const wallet = new Wallet();
 const clients = new Set();
 /** Which kinds of agent can be started on this computer. */
 const installed = () => Object.fromEntries(Object.entries(HARNESSES).map(([id, h]) => [id, !!h.find()]));
-crew.isWatched = id => [...clients].some(ws => ws.focus === id);
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 const robots = () => ({ robots: crew.view(), price: crew.price });
-const broadcast = msg => { const s = JSON.stringify(msg); for (const ws of clients) if (ws.readyState === 1) ws.send(s); };
+/** A window in which nobody has chosen a mode yet only needs to hear when to close. */
+const broadcast = msg => { const s = JSON.stringify(msg); for (const ws of clients) if (ws.readyState === 1 && (ws.mode || msg.t === 'quit')) ws.send(s); };
+
+/** The ways to use the office, by who works in it. */
+const MODES = { play: () => new Crew(), monitor: () => new Monitor(file => wallet.measure(file)) };
+let mode, crew;
+function run(next) {
+  if (crew) {
+    count(); // what was written until now belongs to the robots from before
+    crew.removeAllListeners();
+  }
+  mode = next;
+  crew = MODES[next]();
+  crew.isWatched = id => [...clients].some(ws => ws.focus === id);
+  crew.on('changed', () => broadcast({ t: 'robots', ...robots() }));
+  office.employ(crew);
+  crew.counted();
+  // By now every session that is still there has been found.
+  setTimeout(() => crew.catchUp(), CATCH_UP);
+}
+// Monitor leaves no traces, so that is what goes on until someone has chosen.
+run('monitor');
 
 const server = http.createServer((req, res) => {
   const reply = (code, body = {}) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
@@ -93,13 +113,26 @@ server.on('upgrade', (req, socket, head) => {
     });
     ws.on('error', e => console.error('client:', e.message));
     ws.on('message', data => { try { command(ws, JSON.parse(data)); } catch (e) { send(ws, { t: 'error', message: e.message }); } });
-    send(ws, { t: 'hello', ...installed(), earned: wallet.earned, ...robots(), agents: [...office.agents.values()].map(a => office.view(a)) });
-    for (const a of office.agents.values()) send(ws, { t: 'screen', id: a.id, ...a.screen.frame(true) });
+    // The window asks for a mode once the user has chosen one.
+    if (!req.url.endsWith('?wait')) try { enter(ws, 'play'); } catch (e) { send(ws, { t: 'error', message: e.message }); }
   });
 });
 
+/** Shows the office to a window, in the mode that it wants. */
+function enter(ws, wanted) {
+  if (!Object.hasOwn(MODES, wanted)) throw new Error(`Unknown mode: ${wanted}`);
+  if (wanted !== mode) {
+    if ([...clients].some(other => other !== ws && other.mode)) throw new Error('The office is already open in the other mode, in another window. Close that one first.');
+    run(wanted);
+  }
+  ws.mode = wanted;
+  send(ws, { t: 'hello', mode, ...installed(), earned: wallet.earned, ...robots(), agents: [...office.agents.values()].map(a => office.view(a)) });
+  for (const a of office.agents.values()) send(ws, { t: 'screen', id: a.id, ...a.screen.frame(true) });
+}
+
 function command(ws, m) {
   switch (m.t) {
+    case 'mode': enter(ws, m.mode); break;
     case 'spawn': {
       const a = office.spawn(m);
       send(ws, { t: 'spawned', id: a.id, ref: m.ref ?? '' });
@@ -121,7 +154,6 @@ function command(ws, m) {
 
 office.on('agent', agent => broadcast({ t: 'agent', agent }));
 office.on('gone', id => broadcast({ t: 'gone', id }));
-crew.on('changed', () => broadcast({ t: 'robots', ...robots() }));
 wallet.on('earned', files => {
   // By robot: the tokens that were written, and what is left of them.
   const gains = {};
@@ -180,8 +212,6 @@ server.listen(0, '127.0.0.1', () => {
   // What was written while the office was closed is paid in full, since no robot had a part in it.
   count();
   wallet.pays = (file, gain) => { const a = office.byFile(file); return a ? crew.work(a, gain) : gain.tokens; };
-  // By now every session that is still there has been found.
-  setTimeout(() => crew.catchUp(), CATCH_UP);
   fs.mkdirSync(OFFICE_HOME, { recursive: true, mode: 0o700 });
   const tmp = `${STATE_FILE}.${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify({ port: server.address().port, token, pid: process.pid, root: ROOT }), { mode: 0o600 });

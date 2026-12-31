@@ -5,7 +5,7 @@ using Godot;
 
 namespace AiOffice;
 
-/// <summary>The robots that were hired, their desks, and the sessions and subagents they work on.</summary>
+/// <summary>The robots, their desks, and the sessions and subagents they work on. In Play they were hired, in Monitor each came with its agent.</summary>
 public partial class Main
 {
     /// <summary>A robot. It stays whether or not there is something to do.</summary>
@@ -41,6 +41,8 @@ public partial class Main
     ];
 
     public Dictionary<string, Worker> Crew { get; } = new();
+    /// <summary>All robots that the bridge knows about. In Monitor, those of hidden agents are not in the office.</summary>
+    private List<RobotData> _staff = new();
     /// <summary>What the next robot costs, or null before the bridge has said so.</summary>
     private long? _robotPrice;
     /// <summary>The desk that a robot is being hired for.</summary>
@@ -50,6 +52,8 @@ public partial class Main
 
     private void ShowCrew(List<RobotData> robots, long price, bool atOnce)
     {
+        _staff = robots;
+        if (Plan.IsMonitor) robots = robots.Where(r => _known.TryGetValue(r.Agent, out var agent) && IsShown(agent)).ToList();
         _robotPrice = price;
         Plan.CrewCost = robots.Sum(r => r.Paid);
         foreach (var gone in Crew.Values.Where(w => robots.All(r => r.Id != w.Data.Id)).ToList()) LetGo(gone);
@@ -68,7 +72,7 @@ public partial class Main
             else w = Enter(data, atOnce);
             w.Desk?.ShowPapers(data.Ended);
             Refresh(w);
-            Hud.UpdateCard(data);
+            UpdateCard(w);
         }
         if (Agents.TryGetValue(Current, out var here)) Hud.ShowDesk(here.Data, here.Worker.Data);
         Hud.ShowRobotPrice(price);
@@ -96,7 +100,10 @@ public partial class Main
     /// <summary>A robot leaves for good. The bridge has given its tasks to others by now.</summary>
     private void LetGo(Worker w)
     {
+        // In Monitor its agent may still be on its screen.
+        foreach (var task in w.Tasks.ToList()) PutAway(task.Data.Id);
         Crew.Remove(w.Data.Id);
+        Hud.CloseCard(w.Data.Id);
         w.Robot.Left += w.Robot.QueueFree;
         SeeOff(w.Robot);
         if (w.Desk is not { } desk) return;
@@ -107,9 +114,10 @@ public partial class Main
         Rehouse();
     }
 
+    /// <summary>To the shredder, if there is one. In Monitor nobody was let go: they are done, and leave by the door.</summary>
     private void SeeOff(Robot robot)
     {
-        if (Plan.WayToShredder(robot.Floor) is var (shredder, route)) robot.Leave(route, shredder);
+        if (!Plan.IsMonitor && Plan.WayToShredder(robot.Floor) is var (shredder, route)) robot.Leave(route, shredder);
         else robot.Leave(Plan.Route(robot.Floor, Plan.Arrival, out _));
     }
 
@@ -148,7 +156,10 @@ public partial class Main
         if (!Crew.TryGetValue(id, out var w)) return;
         if (Mode == Mode.Walk) SetMode(Mode.View);
         Hud.ShowCard(w.Data, Crew.Count > 1);
+        UpdateCard(w);
     }
+
+    private void UpdateCard(Worker w) => Hud.UpdateCard(w.Data, w.Tasks.FirstOrDefault()?.Data);
 
     /// <summary>Goes to what the robot at a desk is working on, or shows how it is doing when it is free.</summary>
     private void Visit(Worker w)
@@ -171,7 +182,9 @@ public partial class Main
         var before = _known.GetValueOrDefault(data.Id)?.State;
         _known[data.Id] = data;
         _rosterDirty = true;
-        if (!IsShown(data) || !Crew.TryGetValue(data.Robot, out var worker)) return;
+        if (!IsShown(data)) return;
+        if (Plan.IsMonitor && !Crew.ContainsKey(data.Robot)) ShowCrew(_staff, 0, atOnce); // now that its agent is known, it can come in
+        if (!Crew.TryGetValue(data.Robot, out var worker)) return;
         if (!Agents.TryGetValue(data.Id, out var a))
         {
             a = Agents[data.Id] = new Agent { Data = data, View = new TerminalView(), Worker = worker };
@@ -182,6 +195,7 @@ public partial class Main
         a.Data = data;
         if (a.Worker != worker) HandOver(a, worker);
         Refresh(worker);
+        UpdateCard(worker);
         if (data.Id == Current) Hud.ShowDesk(data, worker.Data);
         else if (data.State == "attention" && before != "attention" && !atOnce && !data.IsSub)
         {

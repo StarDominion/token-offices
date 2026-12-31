@@ -203,3 +203,42 @@ test('lists projects with their sessions', async () => {
   assert.equal(projects[0].cwd, work);
   assert.equal(projects[0].sessions[0].title, 'Greeting');
 });
+
+test('goes on in the other mode, where every agent has a robot of its own', async () => {
+  const connect = async () => {
+    const got = [];
+    const socket = new WebSocket(`ws://127.0.0.1:${state.port}/?wait`, { headers: { authorization: `Bearer ${state.token}` } });
+    socket.on('message', d => got.push(JSON.parse(d)));
+    await new Promise(r => socket.on('open', r));
+    return { got, choose: mode => socket.send(JSON.stringify({ t: 'mode', mode })), close: () => socket.close() };
+  };
+  const hello = c => wait('hello', () => c.got.filter(m => m.t === 'hello').at(-1));
+  const file = path.join(tmp, 'home', 'robots.json');
+  await hook({ hook_event_name: 'UserPromptSubmit' });
+  const { id } = await wait('watched', () => inbox.filter(m => m.t === 'agent' && m.agent.kind === 'watched').at(-1)?.agent);
+
+  const other = await connect();
+  other.choose('monitor');
+  await wait('a refusal', () => other.got.find(m => m.t === 'error' && m.message.includes('another window')));
+  assert.equal(other.got.some(m => m.t !== 'error'), false); // nothing is shown before a mode is chosen
+  ws.close();
+  await wait('the first window to close', () => ws.readyState === 3);
+  await new Promise(r => setTimeout(r, 200));
+  const before = JSON.parse(fs.readFileSync(file, 'utf8')).robots;
+  other.choose('monitor');
+  const { mode, robots, agents } = await hello(other);
+  assert.equal(mode, 'monitor');
+  assert.deepEqual(agents.map(a => a.id), [id]);
+  // What was done in the tests before, all of it. One of the two calls failed.
+  assert.deepEqual(robots.map(r => [r.id, r.agent, r.tokens, r.commands, r.lines]), [[agents[0].robot, id, 67, 2, 3]]);
+
+  other.close();
+  await new Promise(r => setTimeout(r, 200));
+  const back = await connect();
+  back.choose('play');
+  const again = await hello(back);
+  assert.equal(again.mode, 'play');
+  assert.deepEqual(again.robots.map(r => [r.id, r.name, r.tokens]), before.map(r => [r.id, r.name, r.tokens]));
+  assert.equal(again.agents[0].robot, before[0].id);
+  back.close();
+});

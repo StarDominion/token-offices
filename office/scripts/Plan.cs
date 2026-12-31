@@ -79,6 +79,13 @@ public partial class Plan : Node3D
     public static string LayoutFile => Path.Combine(Bridge.Home, "layout.json");
     public static string BoardsFile => Path.Combine(Bridge.Home, "boards.json");
 
+    /// <summary>
+    /// In Monitor, building costs nothing. That office is another one than the office of Play, with files of its
+    /// own, so that nothing can be built for free there and sold here.
+    /// </summary>
+    public bool IsMonitor;
+    private string Own(string file) => IsMonitor ? Path.Combine(Bridge.Home, "monitor", Path.GetFileName(file)) : file;
+
     private readonly bool[,,] _tiles = new bool[Levels, Tiles, Tiles];
     private readonly Dictionary<Edge, WallKind> _walls = new();
     /// <summary>
@@ -94,9 +101,13 @@ public partial class Plan : Node3D
     public long Spent { get; private set; } = -StartingMoney;
     /// <summary>What the robots cost that are here now. The bridge keeps them, so undoing building work leaves this alone.</summary>
     public long CrewCost;
-    public long? Balance => Earned - Spent - CrewCost;
-    public bool CanPay(long cost) => cost <= 0 || Balance >= cost;
-    public void Pay(long cost) => Spent += cost;
+    /// <summary>What is left to spend, or in Monitor simply all that was earned.</summary>
+    public long? Balance => IsMonitor ? Earned : Earned - Spent - CrewCost;
+    public bool CanPay(long cost) => IsMonitor || cost <= 0 || Balance >= cost;
+    public void Pay(long cost)
+    {
+        if (!IsMonitor) Spent += cost;
+    }
 
     // ---- floors ----------------------------------------------------------------------------------
 
@@ -303,23 +314,29 @@ public partial class Plan : Node3D
 
     // ---- saving ----------------------------------------------------------------------------------
 
-    /// <summary>A small room with two desks. Everything else has to be earned.</summary>
-    private static Layout Starter
+    /// <summary>
+    /// A small room with a few desks, where everything else has to be earned. In Monitor a big one, since a
+    /// session can bring many robots at once.
+    /// </summary>
+    private Layout Starter => IsMonitor
+        ? Room(18, 13,
+        [
+            ("desk", 8, 4, 0), ("desk", 14, 4, 0), ("desk", 20, 4, 0), ("desk", 26, 4, 0), ("desk", 8, 11, 0), ("desk", 14, 11, 0), ("desk", 20, 11, 0), ("desk", 26, 11, 0),
+            ("small_desk", 13, 19, 0), ("small_desk", 17, 19, 0), ("small_desk", 21, 19, 0), ("small_desk", 25, 19, 0),
+            ("shelf", 9, 0, 2), ("board", 14, 0, 2), ("coffee", 21, 0, 2), ("cooler", 25, 0, 2), ("rug", 2, 19, 0), ("sofa", 3, 22, 0), ("table", 4, 19, 0),
+            ("lamp", 1, 22, 0), ("tree", 0, 12, 0), ("tree", 34, 24, 0), ("plant", 12, 4, 0), ("plant", 24, 4, 0), ("divider", 10, 20, 1),
+        ])
+        : Room(9, 8,
+        [
+            ("desk", 7, 4, 0), ("desk", 12, 4, 0), ("small_desk", 7, 10, 0),
+            ("cooler", 8, 0, 2), ("plant", 0, 0, 0), ("plant", 17, 15, 0), ("lamp", 0, 15, 0), ("table", 2, 11, 0), ("shredder", 0, 3, 1),
+        ]);
+
+    private static Layout Room(int width, int depth, (string Type, int X, int Z, int Turns)[] items) => new()
     {
-        get
-        {
-            (string Type, int X, int Z, int Turns)[] items =
-            [
-                ("desk", 7, 4, 0), ("desk", 12, 4, 0), ("small_desk", 7, 10, 0),
-                ("cooler", 8, 0, 2), ("plant", 0, 0, 0), ("plant", 17, 15, 0), ("lamp", 0, 15, 0), ("table", 2, 11, 0), ("shredder", 0, 3, 1),
-            ];
-            return new()
-            {
-                Spent = -StartingMoney, Floors = [new(0, 0, 0, 9, 8)], Walls = WallsAround(9, 8),
-                Items = items.Select((e, i) => new PlacedItem((i + 1).ToString(), e.Type, e.X, e.Z, e.Turns)).ToList(),
-            };
-        }
-    }
+        Spent = -StartingMoney, Floors = [new(0, 0, 0, width, depth)], Walls = WallsAround(width, depth),
+        Items = items.Select((e, i) => new PlacedItem((i + 1).ToString(), e.Type, e.X, e.Z, e.Turns)).ToList(),
+    };
 
     /// <summary>Walls around a room on the ground floor, with windows in them and an entrance on the street side.</summary>
     private static List<PlacedWall> WallsAround(int width, int depth)
@@ -377,7 +394,7 @@ public partial class Plan : Node3D
     {
         try
         {
-            Write(LayoutFile, Snapshot());
+            Write(Own(LayoutFile), Snapshot());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -387,7 +404,7 @@ public partial class Plan : Node3D
 
     private static void Write(string file, object what)
     {
-        Directory.CreateDirectory(Bridge.Home);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         // Write beside the old file first, so that a crash cannot leave half of it behind.
         var next = file + ".new";
         File.WriteAllText(next, JsonSerializer.Serialize(what, new JsonSerializerOptions(Bridge.Json) { WriteIndented = true }));
@@ -400,7 +417,7 @@ public partial class Plan : Node3D
         else _boards[id] = notes;
         try
         {
-            Write(BoardsFile, _boards);
+            Write(Own(BoardsFile), _boards);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -410,28 +427,30 @@ public partial class Plan : Node3D
 
     private void LoadNotes()
     {
+        var file = Own(BoardsFile);
         try
         {
-            if (!File.Exists(BoardsFile)) return;
-            var all = JsonSerializer.Deserialize<Dictionary<string, Sheet?>>(File.ReadAllText(BoardsFile), Bridge.Json) ?? throw new JsonException("empty");
+            if (!File.Exists(file)) return;
+            var all = JsonSerializer.Deserialize<Dictionary<string, Sheet?>>(File.ReadAllText(file), Bridge.Json) ?? throw new JsonException("empty");
             foreach (var (id, notes) in all) if (notes?.Cleaned() is { IsEmpty: false } sheet) _boards[id] = sheet;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
             // As with the layout, keep what we could not read.
             GD.PushWarning($"The notes could not be read: {e.Message}");
-            try { File.Move(BoardsFile, BoardsFile + ".unreadable", overwrite: true); } catch (Exception f) when (f is IOException or UnauthorizedAccessException) { }
+            try { File.Move(file, file + ".unreadable", overwrite: true); } catch (Exception f) when (f is IOException or UnauthorizedAccessException) { }
         }
     }
 
     public void Load()
     {
         LoadNotes();
+        var file = Own(LayoutFile);
         try
         {
-            if (File.Exists(LayoutFile))
+            if (File.Exists(file))
             {
-                var layout = JsonSerializer.Deserialize<Layout>(File.ReadAllText(LayoutFile), Bridge.Json) ?? throw new JsonException("empty");
+                var layout = JsonSerializer.Deserialize<Layout>(File.ReadAllText(file), Bridge.Json) ?? throw new JsonException("empty");
                 if (layout.Floors == null) BringDown(layout);
                 Restore(layout);
                 foreach (var sold in _boards.Keys.Where(id => Items.GetValueOrDefault(id)?.Board == null).ToList()) _boards.Remove(sold);
@@ -443,7 +462,7 @@ public partial class Plan : Node3D
         {
             // Keep a layout we could not read rather than overwriting it.
             GD.PushWarning($"The layout could not be read: {e.Message}");
-            try { File.Move(LayoutFile, LayoutFile + ".unreadable", overwrite: true); } catch (IOException) { }
+            try { File.Move(file, file + ".unreadable", overwrite: true); } catch (IOException) { }
         }
         Restore(Starter);
     }

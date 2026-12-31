@@ -41,6 +41,8 @@ public partial class Main : Node3D
     /// <summary>Counts up, to tell when a download is no longer wanted.</summary>
     private int _pictureRequest;
     private bool _selecting, _rosterDirty = true;
+    /// <summary>The user has chosen between Play and Monitor. Until then there is no office yet.</summary>
+    private bool _begun;
     private Vector2 _pressedAt;
     private readonly ConfigFile _settings = new();
 
@@ -52,7 +54,6 @@ public partial class Main : Node3D
         MakeLight();
         AddChild(City);
         AddChild(Plan);
-        Plan.Load();
         Rig.Plan = Builder.Plan = Plan;
         Builder.Rig = Rig;
         Rig.City = City;
@@ -65,10 +66,14 @@ public partial class Main : Node3D
         _showOutside = _settings.GetValue("office", "show_outside", true).AsBool();
         Hud.SetOutside(_showOutside);
         Hud.SetRosterMinimized(_settings.GetValue("office", "roster_minimized", false).AsBool());
-        Hud.SetMode(Mode);
-        ShowState();
+        Hud.AskForMode(_settings.GetValue("office", "monitor", false).AsBool());
 
-        Bridge.Connected += () => Hud.SetStatus("Connected");
+        Hud.ModeChosen += Begin;
+        Bridge.Connected += () =>
+        {
+            Hud.SetStatus("Connected");
+            if (_begun) TellMode();
+        };
         Bridge.Disconnected += OnDisconnected;
         Bridge.Problem += text => Hud.Toast(text, 12);
         Bridge.Message += OnMessage;
@@ -104,6 +109,26 @@ public partial class Main : Node3D
         Hud.NoteUndo += () => Board?.Undo();
         Hud.NoteRedo += () => Board?.Redo();
     }
+
+    /// <summary>
+    /// Opens the office. In Play, robots are hired and building costs tokens. In Monitor, every agent has a robot
+    /// of its own and building is free.
+    /// </summary>
+    private void Begin(bool monitor)
+    {
+        _begun = true;
+        SaveSetting("monitor", monitor);
+        Plan.IsMonitor = monitor;
+        Plan.Load();
+        Rig.ShowAll();
+        Hud.SetMonitor(monitor);
+        Hud.SetMode(Mode);
+        ShowState();
+        TellMode();
+    }
+
+    /// <summary>The bridge answers with everything there is to see.</summary>
+    private void TellMode() => Bridge.Send(new { t = "mode", mode = Plan.IsMonitor ? "monitor" : "play" });
 
     private void MakeLight()
     {
@@ -232,19 +257,21 @@ public partial class Main : Node3D
         T Read<T>(string name) => m.GetProperty(name).Deserialize<T>(Bridge.Json)!;
         switch (m.GetProperty("t").GetString())
         {
+            // A bridge from before one could choose is still running if agents stayed in the office.
+            case "hello" when !m.TryGetProperty("mode", out _):
+                Bridge.Close();
+                Hud.SetStatus("Not connected");
+                Hud.Toast("An older version still runs in the background. Close the office, end all sessions, and open it again after two minutes.", 15);
+                break;
             case "hello":
                 var installed = Harness.All.Where(h => m.TryGetProperty(h, out var found) && found.GetBoolean()).ToList();
                 Hud.SetHarnesses(installed, _settings.GetValue("office", "harness", "").AsString());
                 if (installed.Count == 0) Hud.Toast("Neither Claude Code nor Codex was found on this computer, so new agents cannot start.", 12);
-                // A bridge from before robots were hired is still running if agents stayed in the office.
-                if (m.TryGetProperty("robots", out _))
-                {
-                    SetEarned(Read<long>("earned"));
-                    ShowCrew(Read<List<RobotData>>("robots"), Read<long>("price"), atOnce: true);
-                }
-                else Hud.Toast("There are no robots yet: an older version still runs in the background. Close the office, end all sessions, and open it again after two minutes.", 15);
                 var present = Read<List<AgentData>>("agents");
                 foreach (var id in _known.Keys.Except(present.Select(a => a.Id)).ToList()) Gone(id);
+                foreach (var data in present) _known[data.Id] = data; // which robots are there can depend on it
+                SetEarned(Read<long>("earned"));
+                ShowCrew(Read<List<RobotData>>("robots"), Read<long>("price"), atOnce: true);
                 foreach (var data in InOrder(present)) Update(data, atOnce: true);
                 break;
             case "agent": Update(Read<AgentData>("agent"), atOnce: false); break;
@@ -314,6 +341,7 @@ public partial class Main : Node3D
                 PutAway(data.Id);
             }
         }
+        if (Plan.IsMonitor) ShowCrew(_staff, 0, atOnce: false);
         foreach (var w in Crew.Values) Refresh(w);
         _rosterDirty = true;
     }
@@ -384,7 +412,9 @@ public partial class Main : Node3D
         else Close();
     }
 
-    private void StartOver() => Hud.Ask("Start over with a small office on the ground floor? Everything you built is sold for what it cost, and your robots stay. You can still undo this.", ("Start over", () =>
+    private void StartOver() => Hud.Ask(Plan.IsMonitor
+        ? "Start over with the office you began with? Everything you built is taken away, and the robots stay. You can still undo this."
+        : "Start over with a small office on the ground floor? Everything you built is sold for what it cost, and your robots stay. You can still undo this.", ("Start over", () =>
     {
         Builder.Cancel();
         Builder.Remember();
@@ -429,7 +459,9 @@ public partial class Main : Node3D
         if (_rosterDirty && Bridge.IsOpen)
         {
             _rosterDirty = false;
-            Hud.ShowRoster(Crew.Values.Select(w => (w.Data, InOrder(w.Tasks.Select(t => t.Data)))).ToList());
+            Hud.ShowRoster(Plan.IsMonitor
+                ? InOrder(Agents.Values.Select(a => a.Data)).Select(d => (Agents[d.Id].Worker.Data, new List<AgentData> { d })).ToList()
+                : Crew.Values.Select(w => (w.Data, InOrder(w.Tasks.Select(t => t.Data)))).ToList());
         }
         if (Bridge.IsOpen) ReportArrivals();
         SwitchTabs(delta);
@@ -458,7 +490,7 @@ public partial class Main : Node3D
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (e is not InputEventKey { Pressed: true } key) return;
+        if (e is not InputEventKey { Pressed: true } key || !_begun) return;
         if (Hud.DialogOpen)
         {
             if (key.Keycode != Key.Escape) return;
@@ -588,6 +620,7 @@ public partial class Main : Node3D
             case Furniture { IsPainting: true } painting: AskForPicture(painting); break;
             case Furniture { Board: not null } board: GoToBoard(board); break;
             case Furniture desk when Crew.TryGetValue(desk.Occupant, out var worker): Visit(worker); break;
+            case Furniture when Plan.IsMonitor: OpenNewAgent(""); break;
             case Furniture desk: AskToHire(desk.Id); break;
         }
     }

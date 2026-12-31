@@ -24,6 +24,8 @@ public partial class Hud : CanvasLayer
     /// <summary>One storey up (1) or down (-1).</summary>
     public event Action<int>? StoreyChanged;
     public event Action<bool>? OutsideToggled, RosterMinimized;
+    /// <summary>True for Monitor, false for Play.</summary>
+    public event Action<bool>? ModeChosen;
 
     private static readonly Color Ink = new("e6eaf2"), Muted = new("98a3b5");
     public static readonly Color Gold = new("ffd479");
@@ -36,7 +38,7 @@ public partial class Hud : CanvasLayer
     };
 
     private readonly Control _root = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
-    private PanelContainer _top = null!, _rosterPanel = null!, _buildBar = null!, _deskBar = null!, _boardBar = null!, _dialog = null!, _confirm = null!, _pictureDialog = null!, _card = null!;
+    private PanelContainer _top = null!, _rosterPanel = null!, _buildBar = null!, _deskBar = null!, _boardBar = null!, _dialog = null!, _confirm = null!, _pictureDialog = null!, _card = null!, _modes = null!;
     private Label _summary = null!, _deskTitle = null!, _deskHint = null!, _boardHint = null!, _confirmText = null!, _walkHint = null!, _rosterTitle = null!, _money = null!, _storey = null!, _buildHint = null!;
     private VBoxContainer _roster = null!, _rosterBody = null!, _toasts = null!;
     private readonly List<Button> _paints = new();
@@ -50,6 +52,10 @@ public partial class Hud : CanvasLayer
     private LineEdit _task = null!, _address = null!;
     private Label _pictureNote = null!;
     private FileDialog _browser = null!;
+    private Label _taskTitle = null!;
+    private Button _cardTask = null!, _playButton = null!, _monitorButton = null!, _startOver = null!;
+    /// <summary>Every agent has a robot of its own, and nothing costs anything.</summary>
+    private bool _monitor;
     /// <summary>One thing in the build bar. Tools that sell have no price.</summary>
     private sealed record Card(Tool Tool, string Type, Button Button, TextureRect Picture, Label Price, string Unit)
     {
@@ -70,7 +76,7 @@ public partial class Hud : CanvasLayer
     private Label _cardName = null!, _cardRank = null!, _cardFacts = null!, _cardNumbers = null!;
     private ProgressBar _cardProgress = null!;
     /// <summary>The robot whose card is open or was open last.</summary>
-    private string _cardRobot = "";
+    private string _cardRobot = "", _cardAgent = "";
     /// <summary>How many agents are in the roster, and how many of them need the user.</summary>
     private int _present, _waiting;
 
@@ -234,11 +240,31 @@ public partial class Hud : CanvasLayer
         row.AddChild(_storey = MakeText("", 14, Muted));
         row.AddChild(MakeButton("▲", "One storey up (Page Up)", () => StoreyChanged?.Invoke(1)));
         _money = MakeText("", 16, Gold);
-        _money.TooltipText = "Tokens to build with. Every token that Claude Code or Codex writes on this computer is added,\nless 25% for each extra task that a robot does at the same time.\nWhat it reads does not count.";
         _money.MouseFilter = Control.MouseFilterEnum.Stop;
         row.AddChild(_money);
         _summary = MakeText("Opening the office…", 15, Muted);
         row.AddChild(_summary);
+    }
+
+    /// <summary>Leaves out what has to do with hiring and paying, or not.</summary>
+    public void SetMonitor(bool on)
+    {
+        _monitor = on;
+        _hire.Visible = !on;
+        _money.TooltipText = on
+            ? "All tokens that Claude Code and Codex have written on this computer since you first opened the office,\nless what robots lost in Play by doing several things at once. In Play you can spend them.\nWhat they read does not count."
+            : "Tokens to build with. Every token that Claude Code or Codex writes on this computer is added,\nless 25% for each extra task that a robot does at the same time.\nWhat it reads does not count.";
+        _taskTitle.Text = on ? "Start an agent" : "Give a robot a task";
+        _startOver.TooltipText = on ? "Take everything away and begin again with the first office" : "Sell everything and begin again with a small office";
+        foreach (var card in _cards)
+        {
+            card.Price.Visible = !on;
+            card.Button.CustomMinimumSize = new(144, on ? 114 : 134);
+        }
+        _cards.Single(c => c.Tool == Tool.Floor).Button.TooltipText = on ? "Drag over the area" : "Drag over the area. Every storey costs twice as much as the one below it.";
+        ShowChoice(Tool.None, "");
+        ShowRosterTitle();
+        ShowPrices();
     }
 
     /// <summary>Shows what is left to spend, or null while that is not known.</summary>
@@ -268,7 +294,7 @@ public partial class Hud : CanvasLayer
         foreach (var card in _cards)
         {
             var sells = card.Tool is Tool.KnockDown or Tool.TakeUp;
-            var affordable = sells || _balance >= card.Cost;
+            var affordable = sells || _monitor || _balance >= card.Cost;
             card.Price.Text = sells ? "Full refund" : Money.Text(card.Cost) + card.Unit;
             card.Price.AddThemeColorOverride("font_color", sells ? Muted : affordable ? Gold : new("d97a6c"));
             card.Picture.Modulate = new(1, 1, 1, affordable ? 1 : 0.4f);
@@ -315,14 +341,14 @@ public partial class Hud : CanvasLayer
     private void ShowRosterTitle()
     {
         var alert = !_rosterBody.Visible && _waiting > 0;
-        _rosterTitle.Text = _rosterBody.Visible ? "Robots" : alert ? NeedYou(_waiting) : _present == 1 ? "1 agent" : $"{_present} agents";
+        _rosterTitle.Text = _rosterBody.Visible ? _monitor ? "Agents" : "Robots" : alert ? NeedYou(_waiting) : _present == 1 ? "1 agent" : $"{_present} agents";
         _rosterTitle.AddThemeColorOverride("font_color", alert ? Robot.ColorOf("attention") : Muted);
     }
 
     public void SetOutside(bool on) => _outside.SetPressedNoSignal(on);
 
     /// <summary>One entry in the roster: a dot or badge, with two lines of text beside it.</summary>
-    private void AddEntry(int indent, Control mark, string title, string text, Color? textColor, Color back, Action action)
+    private void AddEntry(int indent, Control mark, string title, string text, Color? textColor, Color back, Action action, string side = "")
     {
         var b = MakeButton("", "", action);
         b.CustomMinimumSize = new(0, 44);
@@ -343,22 +369,29 @@ public partial class Hud : CanvasLayer
             Trim(l);
             lines.AddChild(l);
         }
+        if (side == "") return;
+        var note = MakeText(side, 13, Gold);
+        note.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        row.AddChild(note);
     }
 
-    /// <summary>Lists the robots, each with its tasks in the given order.</summary>
+    /// <summary>
+    /// Lists the robots, each with its tasks in the given order. In Monitor a robot and its one task are the same
+    /// thing, so there is one entry for both, with the tokens it has written.
+    /// </summary>
     public void ShowRoster(IReadOnlyList<(RobotData Robot, List<AgentData> Tasks)> crew)
     {
         Clear(_roster);
         foreach (var (robot, tasks) in crew)
         {
             var id = robot.Id;
-            AddEntry(10, MakeDot(robot.Running > 0 ? Robot.ColorOf("working") : Robot.ColorOf("idle")), $"{robot.Name}  ·  {robot.Rank}", robot.Load,
+            if (!_monitor) AddEntry(10, MakeDot(robot.Running > 0 ? Robot.ColorOf("working") : Robot.ColorOf("idle")), $"{robot.Name}  ·  {robot.Rank}", robot.Load,
                 robot.Share < 1 ? Loss : null, new("1b212d"), () => RobotChosen?.Invoke(id));
             foreach (var a in tasks)
             {
                 var task = a.Id;
-                AddEntry(a.IsSub ? 44 : 28, a.State == "attention" ? MakeBadge(a.Asks ? "?" : "!") : MakeDot(Robot.ColorOf(a.State)), a.IsSub ? a.Type : Heading(a), Describe(a),
-                    null, a.State == "attention" ? new Color(1, 0.7f, 0.3f, 0.16f) : Colors.Transparent, () => AgentChosen?.Invoke(task));
+                AddEntry((a.IsSub ? 44 : 28) - (_monitor ? 18 : 0), a.State == "attention" ? MakeBadge(a.Asks ? "?" : "!") : MakeDot(Robot.ColorOf(a.State)), a.IsSub ? a.Type : Heading(a), Describe(a),
+                    null, a.State == "attention" ? new Color(1, 0.7f, 0.3f, 0.16f) : Colors.Transparent, () => AgentChosen?.Invoke(task), _monitor ? Money.Text(robot.Tokens) : "");
             }
         }
         if (crew.Count == 0) _roster.AddChild(MakeText("Nobody is here yet", 14, Muted));
@@ -367,7 +400,7 @@ public partial class Hud : CanvasLayer
         var waiting = agents.Count(a => a.State == "attention" && !a.IsSub);
         (_present, _waiting) = (agents.Count, waiting);
         ShowRosterTitle();
-        var parts = new List<string> { $"{agents.Count(a => a.Works)} working", crew.Count == 1 ? "1 robot" : $"{crew.Count} robots" };
+        var parts = new List<string> { $"{agents.Count(a => a.Works)} working", _monitor ? agents.Count == 1 ? "1 agent" : $"{agents.Count} agents" : crew.Count == 1 ? "1 robot" : $"{crew.Count} robots" };
         if (waiting > 0) parts.Insert(0, NeedYou(waiting));
         SetStatus(string.Join("  ·  ", parts), waiting > 0 ? Robot.ColorOf("attention") : Muted);
     }
@@ -413,7 +446,7 @@ public partial class Hud : CanvasLayer
         top.AddChild(_buildHint = MakeText("", 13, Muted));
         Trim(_buildHint);
         top.AddChild(MakeButton("Undo", "Ctrl+Z", () => UndoPressed?.Invoke()));
-        top.AddChild(MakeButton("Start over…", "Sell everything and begin again with a small office", () => StartOver?.Invoke()));
+        top.AddChild(_startOver = MakeButton("Start over…", "", () => StartOver?.Invoke()));
 
         var photos = new Preview();
         AddChild(photos);
@@ -457,13 +490,13 @@ public partial class Hud : CanvasLayer
                 else ToolChosen?.Invoke(on ? tool : Tool.None);
             };
         }
-        AddCard(Category.Building, "Floor", "Drag over the area. Every storey costs twice as much as the one below it.", Plan.FloorPrice(0), " / m²", Tool.Floor);
+        AddCard(Category.Building, "Floor", "", Plan.FloorPrice(0), " / m²", Tool.Floor);
         AddCard(Category.Building, "Wall", "Drag along the line, or with Shift around a room", Plan.PriceOf(WallKind.Wall), " / m", Tool.Wall);
         AddCard(Category.Building, "Window", "Click or drag. Also replaces a wall.", Plan.PriceOf(WallKind.Window), " / m", Tool.Window);
         AddCard(Category.Building, "Door", "Click where it should go. Also replaces a wall.", Plan.PriceOf(WallKind.Door), "", Tool.Door);
         foreach (var (type, kind) in Catalog.Items) AddCard(kind.Category, kind.Name, "", kind.Price, "", Tool.None, type);
-        AddCard(Category.Building, "Knock down walls", "Click or drag along walls, windows and doors to sell them", 0, "", Tool.KnockDown);
-        AddCard(Category.Building, "Take up floor", "Drag over floor to sell it", 0, "", Tool.TakeUp);
+        AddCard(Category.Building, "Knock down walls", "Click or drag along walls, windows and doors to take them away", 0, "", Tool.KnockDown);
+        AddCard(Category.Building, "Take up floor", "Drag over floor to take it away", 0, "", Tool.TakeUp);
         ShowCategory(Category.Building);
         ShowChoice(Tool.None, "");
     }
@@ -481,14 +514,15 @@ public partial class Hud : CanvasLayer
     public void ShowChoice(Tool tool, string type)
     {
         foreach (var card in _cards) card.Button.SetPressedNoSignal((tool != Tool.None || type != "") && card.Tool == tool && card.Type == type);
+        var (sells, sell) = _monitor ? ("removes", "remove") : ("sells", "sell");
         _buildHint.Text = "   " + tool switch
         {
             Tool.None when type != "" && Catalog.Items[type].IsHanging => "Point at a wall and click to hang it there  ·  Shift+click hangs several  ·  Esc puts it away",
             Tool.None when type != "" => "Click to put it down  ·  R turns  ·  Shift+click places several  ·  Esc puts it away",
-            Tool.None => "Click a piece in the room to move it  ·  R turns  ·  Delete sells  ·  Page Up/Down changes storey  ·  Esc closes",
+            Tool.None => $"Click a piece in the room to move it  ·  R turns  ·  Delete {sells}  ·  Page Up/Down changes storey  ·  Esc closes",
             Tool.Floor => "Drag over the area  ·  upper floors need a room below  ·  Page Up/Down changes storey  ·  Esc stops",
-            Tool.KnockDown => "Click or drag along walls to sell them  ·  Shift+drag for all sides of a room  ·  Esc stops",
-            Tool.TakeUp => "Drag over floor to sell it  ·  Esc stops",
+            Tool.KnockDown => $"Click or drag along walls to {sell} them  ·  Shift+drag for all sides of a room  ·  Esc stops",
+            Tool.TakeUp => $"Drag over floor to {sell} it  ·  Esc stops",
             _ => "Click one metre or drag a line  ·  Shift+drag goes around a room  ·  Esc stops",
         };
     }
@@ -630,7 +664,7 @@ public partial class Hud : CanvasLayer
         _dialog.AddThemeStyleboxOverride("panel", Fill(DialogColor, 14, 22));
         middle.AddChild(_dialog);
         var column = Column(_dialog, 14);
-        column.AddChild(MakeText("Give a robot a task", 21));
+        column.AddChild(_taskTitle = MakeText("Give a robot a task", 21));
         var lists = Row(column, 14);
         _projectList = MakeList(lists, "Project", 330);
         _projectList.ItemSelected += index => ShowSessions((int)index);
@@ -688,6 +722,7 @@ public partial class Hud : CanvasLayer
         row.AddChild(_hang = MakeMainButton("Hang it up", SubmitPicture));
 
         MakeCard(middle);
+        MakeModes(middle);
 
         _browser = new FileDialog
         {
@@ -695,6 +730,49 @@ public partial class Hud : CanvasLayer
         };
         _browser.DirSelected += AddFolder;
         AddChild(_browser);
+    }
+
+    /// <summary>What the user sees first: a choice between two ways to use the office.</summary>
+    private void MakeModes(Node parent)
+    {
+        _modes = new PanelContainer();
+        _modes.AddThemeStyleboxOverride("panel", Fill(DialogColor, 14, 26));
+        parent.AddChild(_modes);
+        var column = Column(_modes, 18);
+        column.AddChild(MakeText("How do you want to use the office?", 21));
+        var both = Row(column, 16);
+        Button Add(string name, string text, bool monitor)
+        {
+            var panel = new PanelContainer();
+            panel.AddThemeStyleboxOverride("panel", Fill(new("1b212d"), 10, 18));
+            both.AddChild(panel);
+            var inside = Column(panel, 12);
+            inside.AddChild(MakeText(name, 18, Gold));
+            var about = MakeText(text, 14, Muted);
+            about.CustomMinimumSize = new(280, 0);
+            about.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            about.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+            inside.AddChild(about);
+            var button = MakeMainButton(name, () =>
+            {
+                CloseDialog();
+                ModeChosen?.Invoke(monitor);
+            });
+            button.FocusMode = Control.FocusModeEnum.All;
+            inside.AddChild(button);
+            return button;
+        }
+        _monitorButton = Add("Monitor", "Every agent gets a robot of its own, which shows what that agent has done. Building is free. Tokens are still counted.", true);
+        _playButton = Add("Play", "Start small. The tokens that your agents write pay for robots, rooms and furniture, and robots gain levels by working.", false);
+        column.AddChild(MakeText("Each has its own save, so nothing is lost when you switch. You can choose again every time you open the office.", 13, Muted));
+    }
+
+    /// <summary>Asks for Monitor or Play. Enter takes what was chosen the last time.</summary>
+    public void AskForMode(bool monitor)
+    {
+        foreach (var c in new Control[] { _top, _rosterPanel, _buildBar, _deskBar, _boardBar, _crosshair, _walkHint }) c.Visible = false;
+        OpenDialog(_modes);
+        (monitor ? _monitorButton : _playButton).GrabFocus();
     }
 
     /// <summary>What one robot has done so far, and how far it is from the next level.</summary>
@@ -719,29 +797,55 @@ public partial class Hud : CanvasLayer
         row.AddChild(_cardLetGo = MakeButton("Let go…", "This robot leaves for good", () => LetGo?.Invoke(_cardRobot)));
         row.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
         row.AddChild(MakeButton("Close", "Esc", CloseDialog));
-        row.AddChild(MakeMainButton("New task", () => NewTask?.Invoke(_cardRobot)));
+        row.AddChild(_cardTask = MakeMainButton("New task", () =>
+        {
+            if (!_monitor)
+            {
+                NewTask?.Invoke(_cardRobot);
+                return;
+            }
+            CloseDialog();
+            AgentChosen?.Invoke(_cardAgent);
+        }));
     }
 
     public void ShowCard(RobotData robot, bool canLeave)
     {
         OpenDialog(_card);
         _cardRobot = robot.Id;
-        _cardLetGo.Visible = canLeave;
-        UpdateCard(robot);
+        _cardLetGo.Visible = canLeave && !_monitor;
+        _cardProgress.Visible = !_monitor;
+        _cardTask.Text = _monitor ? "Go to console" : "New task";
     }
 
-    /// <summary>Keeps the card up to date while it is open.</summary>
-    public void UpdateCard(RobotData robot)
+    /// <summary>The robot has left.</summary>
+    public void CloseCard(string robot)
+    {
+        if (DialogOpen && _card.Visible && robot == _cardRobot) CloseDialog();
+    }
+
+    /// <summary>Keeps the card up to date while it is open. In Monitor it is about the one agent that the robot is there for.</summary>
+    public void UpdateCard(RobotData robot, AgentData? agent)
     {
         if (!DialogOpen || !_card.Visible || robot.Id != _cardRobot) return;
         _cardName.Text = robot.Name;
+        _cardAgent = robot.Agent;
+        if (_monitor)
+        {
+            if (agent == null) return;
+            _cardRank.Text = agent.IsSub ? $"{agent.Type}  ·  {agent.Project}" : agent.Project;
+            ShowFacts(("Doing now", agent.Activity != "" ? agent.Activity : StateNames.GetValueOrDefault(agent.State, agent.State)), ("Works with", Harness.Name(agent.Harness)),
+                ("Commands", $"{robot.Commands:N0}"), ("Lines written", $"{robot.Lines:N0}"), ("Tokens written", $"{robot.Tokens:N0}"));
+            return;
+        }
         _cardRank.Text = $"{robot.Rank}  ·  {robot.Experience:N0} of {robot.Needed:N0} experience";
         (_cardProgress.MaxValue, _cardProgress.Value) = (robot.Needed, robot.Experience);
-        (string Name, string Value)[] facts =
-        [
-            ("Doing now", robot.Load), ("Tasks started", $"{robot.Started:N0}"), ("Tasks finished", $"{robot.Ended:N0}"),
-            ("Commands", $"{robot.Commands:N0}"), ("Lines written", $"{robot.Lines:N0}"), ("Tokens earned", Money.Text(robot.Tokens)),
-        ];
+        ShowFacts(("Doing now", robot.Load), ("Tasks started", $"{robot.Started:N0}"), ("Tasks finished", $"{robot.Ended:N0}"),
+            ("Commands", $"{robot.Commands:N0}"), ("Lines written", $"{robot.Lines:N0}"), ("Tokens earned", Money.Text(robot.Tokens)));
+    }
+
+    private void ShowFacts(params (string Name, string Value)[] facts)
+    {
         _cardFacts.Text = string.Join('\n', facts.Select(f => f.Name));
         _cardNumbers.Text = string.Join('\n', facts.Select(f => f.Value));
     }
@@ -772,6 +876,7 @@ public partial class Hud : CanvasLayer
         _confirm.Visible = which == _confirm;
         _pictureDialog.Visible = which == _pictureDialog;
         _card.Visible = which == _card;
+        _modes.Visible = which == _modes;
     }
 
     public void CloseDialog()

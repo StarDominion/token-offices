@@ -23,8 +23,8 @@ public abstract partial class OfficeTest : Node
         {
             // Without a window it would be 64 pixels wide, and everything would be under some button.
             GetTree().Root.Size = new(1600, 900);
-            _office = GD.Load<PackedScene>("res://main.tscn").Instantiate<Main>();
-            AddChild(_office);
+            OpenOffice();
+            if (OpensWith != "") PressButton(OpensWith);
             await Run();
         }
         catch (Exception e)
@@ -33,6 +33,12 @@ public abstract partial class OfficeTest : Node
         }
         GD.Print($"done, {_failures} failed");
         GetTree().Quit(_failures > 0 ? 1 : 0);
+    }
+
+    protected void OpenOffice()
+    {
+        _office = GD.Load<PackedScene>("res://main.tscn").Instantiate<Main>();
+        AddChild(_office);
     }
 
     protected void Check(bool ok, string what)
@@ -97,6 +103,9 @@ public abstract partial class OfficeTest : Node
         for (var i = 0; i < notches; i++) GetTree().Root.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.WheelDown, Pressed = true, Position = new(800, 300), GlobalPosition = new(800, 300) });
         await Pause(0.8);
     }
+
+    /// <summary>What to choose when the office asks, or nothing to leave that to the test.</summary>
+    protected virtual string OpensWith => "Play";
 
     protected abstract Task Run();
 }

@@ -42,6 +42,15 @@ public partial class Bridge : Node
         if (IsOpen) _socket!.SendText(JsonSerializer.Serialize(message, Json));
     }
 
+    /// <summary>Gives up on the bridge that is running now, and does not look for another.</summary>
+    public void Close()
+    {
+        _socket?.Close();
+        _socket = null;
+        IsOpen = false;
+        SetProcess(false);
+    }
+
     public override void _Process(double delta)
     {
         _sinceLaunch += delta;
@@ -111,7 +120,7 @@ public partial class Bridge : Node
             HandshakeHeaders = [$"Authorization: Bearer {token}"],
         };
         _age = 0;
-        if (_socket.ConnectToUrl($"ws://127.0.0.1:{port}") != Error.Ok) _socket = null;
+        if (_socket.ConnectToUrl($"ws://127.0.0.1:{port}/?wait") != Error.Ok) _socket = null;
     }
 
     private void Launch()

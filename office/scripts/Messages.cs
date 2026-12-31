@@ -42,6 +42,8 @@ public sealed class AgentData
 public sealed class RobotData
 {
     public string Id { get; set; } = "";
+    /// <summary>In Monitor, the one agent that it is there for. What it has done is then what that agent did, and it has no rank.</summary>
+    public string Agent { get; set; } = "";
     public string Name { get; set; } = "";
     /// <summary>What it cost. The first one came with the office.</summary>
     public long Paid { get; set; }
@@ -63,7 +65,8 @@ public sealed class RobotData
     /// <summary>Hired, and not at its desk yet. It gets work once it is.</summary>
     public bool Arriving { get; set; }
 
-    public string Rank => Prestige > 0 ? $"Prestige {Prestige}, level {Level}" : $"Level {Level}";
+    /// <summary>What it has to show for its work, in a few words.</summary>
+    public string Rank => Agent != "" ? $"{Money.Text(Tokens)} tokens" : Prestige > 0 ? $"Prestige {Prestige}, level {Level}" : $"Level {Level}";
     public string Load => Running switch { 0 when Arriving => "On its way", 0 => "Free", 1 => "1 task", _ => $"{Running} tasks at once, keeps {Share * 100:0}%" };
 }
 
