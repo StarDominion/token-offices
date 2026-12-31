@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Runs Claude Code sessions in real pseudo-terminals and streams them to the AI Office",
+  "description": "Runs Claude Code and Codex sessions in real pseudo-terminals and streams them to the AI Office",
   "engines": {
     "node": ">=20"
   },

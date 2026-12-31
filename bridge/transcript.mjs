@@ -50,8 +50,8 @@ const VERBS = {
 };
 
 /** Strips control characters so transcript text can never drive the terminal. */
-const clean = s => String(s ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '');
-const oneLine = (s, n) => { const t = clean(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+export const clean = s => String(s ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '');
+export const oneLine = (s, n) => { const t = clean(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
 function toolTarget(name, input = {}) {
   if (input.file_path || input.notebook_path) return path.basename(String(input.file_path || input.notebook_path).replace(/\\/g, '/'));
@@ -72,7 +72,15 @@ function resultText(content) {
 /** Notes the harness adds as if they were prompts, such as "background task finished". */
 const isNotice = entry => entry.isMeta || (entry.type === 'user' && entry.origin?.kind && entry.origin.kind !== 'human');
 
-const indent = s => clean(s).split('\n').join('\r\n  ');
+export const indent = s => clean(s).split('\n').join('\r\n  ');
+
+/** The first lines of what a tool gave back. */
+export function resultLines(text, failed) {
+  const lines = clean(text).split('\n').filter(l => l.trim());
+  const shown = lines.slice(0, 4).map((l, i) => `${i ? '     ' : '  ⎿  '}${l.slice(0, 200)}`);
+  if (lines.length > 4) shown.push(`     … +${lines.length - 4} lines`);
+  return `${failed ? '\x1b[31m' : '\x1b[2m'}${shown.join('\r\n') || '  ⎿  (no output)'}\x1b[0m\r\n`;
+}
 
 /** Console text for one transcript entry, in the style of Claude Code's own output. */
 export function render(entry) {
@@ -96,15 +104,17 @@ export function render(entry) {
     } else if (b.type === 'tool_use') {
       out += `\r\n\x1b[32m●\x1b[0m \x1b[1m${clean(b.name)}\x1b[0m(${oneLine(b.input?.command || toolTarget(b.name, b.input), 160)})\r\n`;
     } else if (b.type === 'tool_result') {
-      const lines = clean(resultText(b.content)).split('\n').filter(l => l.trim());
-      const color = b.is_error ? '\x1b[31m' : '\x1b[2m';
-      const shown = lines.slice(0, 4).map((l, i) => `${i ? '     ' : '  ⎿  '}${l.slice(0, 200)}`);
-      if (lines.length > 4) shown.push(`     … +${lines.length - 4} lines`);
-      out += `${color}${shown.join('\r\n') || '  ⎿  (no output)'}\x1b[0m\r\n`;
+      out += resultLines(resultText(b.content), b.is_error);
     }
   }
   return out;
 }
+
+/**
+ * Does an entry show that the user has answered? The request that opened a permission prompt often reaches
+ * the file after the hook did, so only a result or a new prompt (both "user" entries) does.
+ */
+export const isAnswer = entry => entry.type === 'user';
 
 /** What an entry says about the agent: { activity?, state?, title? }. */
 export function readState(entry) {

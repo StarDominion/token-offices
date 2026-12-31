@@ -1,8 +1,8 @@
 # AI Office
 
-A 3D office for Claude Code, on a plot of land in a city. It starts as one room on the ground floor, and the tokens your agents write pay for making it bigger. You hire robots, and they work on your sessions and subagents: the monitor on a robot's desk shows the real console, so walk up and type.
+A 3D office for Claude Code and Codex, on a plot of land in a city. It starts as one room on the ground floor, and the tokens your agents write pay for making it bigger. You hire robots, and they work on your sessions and subagents: the monitor on a robot's desk shows the real console, so walk up and type.
 
-The claude plugin (and soon codex and other harnesses support) uses hooks to track output tokens, new sessions/agents, and other info it needs. You can review the source before running.
+The plugin for Claude Code and Codex (other harnesses may follow) uses hooks to track output tokens, new sessions/agents, and other info it needs. You can review the source before running.
 
 Feel free to copy, modify, or vibe code your own version of it. At this point It's pointless to even try to stop copies, and instead make better ones.
 
@@ -16,7 +16,7 @@ Feel free to copy, modify, or vibe code your own version of it. At this point It
 
 ## Start
 
-You need Node.js 20+, the .NET 10 SDK, the .NET build of Godot 4.8, and Claude Code (the copy inside the VS Code extension works).
+You need Node.js 20+, the .NET 10 SDK, the .NET build of Godot 4.8, and Claude Code or Codex, or both (the copies inside their VS Code extensions work).
 
 Double-click `start.bat`, or run `./start.sh` in a shell. `start.sh` keeps running while the office is open: close the window or press Ctrl+C, and both the office and its bridge stop. If you close the window and choose to leave agents working, the bridge stays until they are done or you press Ctrl+C. `start.bat` only opens the window; the bridge then stops by itself about a minute and a half after the window is closed and the last agent has left.
 
@@ -30,11 +30,11 @@ start.bat "C:\path\to\Godot_v4.8-stable_mono_win64"
 
 | | |
 |---|---|
-| **New agent** (N) | Choose a project, then a new or earlier conversation. The least busy robot gets it |
+| **New agent** (N) | Choose a project, then a new or earlier conversation. With both Claude Code and Codex installed, choose which one a new conversation runs in. The least busy robot gets it |
 | **Hire robot**, or click an empty desk | Hire another robot |
 | Click a robot, in the office or in the list | Its card: level, what it has done, **New task** and **Let go** |
 | Click a robot's desk, or a task in the list | Sit down. Keys now go to that console. The desk of a robot with nothing to do shows its card instead |
-| Shift+Esc | Leave the desk (plain Esc goes to Claude) |
+| Shift+Esc | Leave the desk (plain Esc goes to the agent) |
 | Ctrl+Tab | Next task, at the same desk or another |
 | Shift+Enter | New line without sending |
 | Drag over the screen | Copy text. Ctrl+V pastes |
@@ -56,6 +56,8 @@ Eyes, antenna and the lamp on the chest show the state: cyan is working, green i
 
 A new office comes with one robot. The second costs 50k tokens, the third 100k, and so on. Robots stay when a session ends. Letting one go brings back what it cost, but its level is lost.
 
+A robot dresses for the task on its screen: white with an antenna for Claude Code, graphite with a `>_` on its visor for Codex. It keeps its own colour in both.
+
 Every running session and every running subagent is a task. Tasks go to the robots you have, spread as evenly as possible. A robot with several keeps switching between their tabs, and **loses 25% of the tokens for each extra one**: two at once bring in 75%, three 50%, four 25%, and five or more nothing. Sessions that are waiting for you do not count. A robot you have just hired gets its first work when it reaches its desk: it then takes over tasks, running or waiting, from robots with more than one. The robot you are sitting with keeps the task on its screen, and other tasks move away from it when someone is free.
 
 | Experience for | |
@@ -63,7 +65,7 @@ Every running session and every running subagent is a task. Tasks go to the robo
 | A session or subagent that starts | 10 |
 | One that ends | 50 |
 | A command (any use of a tool) | 1 |
-| Ten lines written with the Write, Edit and NotebookEdit tools | 1 |
+| Ten lines written with the Write, Edit and NotebookEdit tools, or with patches in Codex | 1 |
 
 There are ten levels, each taking 100 more than the last. After level 10 comes prestige: a crown in a new colour, and levels start again but take longer. Ranks are for show and do not change what a robot earns.
 
@@ -90,7 +92,7 @@ Moving a whiteboard takes its notes along. Selling it removes them, which can be
 
 ## Tokens and building
 
-The money of the office is the tokens Claude Code writes on this computer (its output), for sessions in the office or outside it, also while the office is closed. What it reads does not count. Robots that do several things at once lose a part of it, see above; what is written while the office is closed counts in full. Counting starts when you first open the office, and a new office has 125k to begin with. When a robot earns something, it floats up over its head.
+The money of the office is the tokens Claude Code and Codex write on this computer (their output), for sessions in the office or outside it, also while the office is closed. What it reads does not count. Robots that do several things at once lose a part of it, see above; what is written while the office is closed counts in full. Counting starts when you first open the office (for Codex, when you first open a version that supports it), and a new office has 125k to begin with. When a robot earns something, it floats up over its head.
 
 **Build** (B) opens the editor. Its bar shows a picture and the price of every piece, sorted into Building, Desks, Work, Break room, Decoration and On the wall. Moving things is free, and selling brings the full price back.
 
@@ -112,7 +114,7 @@ Closing the window asks whether open sessions should go on. Those that do keep w
 
 ## Sessions outside the office
 
-Sessions running in VS Code or a terminal appear too, read-only. **Continue as a copy** opens the same conversation in the office. Untick "Show sessions outside the office" to hide them; robots still work on them.
+Sessions of Claude Code and Codex running in VS Code or a terminal appear too, read-only. **Continue as a copy** opens the same conversation in the office. Untick "Show sessions outside the office" to hide them; robots still work on them.
 
 Sessions started in the office load the plugin by themselves. To let outside sessions raise their hand when they need permission, and to get `/ai-office:open` and `/ai-office:status` everywhere, install it:
 
@@ -121,20 +123,35 @@ claude plugin marketplace add C:\path\to\godot-ai-office
 claude plugin install ai-office@ai-office
 ```
 
+For Codex:
+
+```
+codex plugin marketplace add C:\path\to\godot-ai-office
+codex plugin add ai-office@ai-office
+```
+
+## Codex
+
+- **Trusting the hooks.** The first time you start Codex in the office, it says "Hooks need review" on the robot's screen. The hooks are what tells the office about permission requests and new conversations. Choose *Trust all and continue*, or review them first; Codex remembers the answer. They are passed on the command line and do not change your Codex settings, apart from that answer. If you continue without them, the office still follows what Codex writes to disk and still sees when it needs you, but finds a new conversation a few seconds later and may mix up desks that share a folder. The plugin has its own hooks, so Codex asks about those as well.
+- **`/new`** starts another conversation at the same desk. It counts as a new task for the robot.
+- **Outside sessions** appear at their first prompt. If Codex runs with its background server, a session stays in the office after you close its terminal, until the server closes it too.
+- **Windows** is where this was tested, with Codex 0.172. Which outside sessions are open is read from the locks Codex holds. On Linux that has not been tried, and on macOS a session counts as open for an hour after its last activity.
+- Versions of Codex that do not write `token_usage_record` entries to their session files earn no tokens.
+
 ## How it works
 
-- `bridge/` (Node) runs each `claude` in a real pseudo-terminal, keeps its screen in a terminal emulator, and sends changed rows to the office. It follows transcripts for subagents and outside sessions.
-- `plugin/` is the Claude Code plugin. Its hooks tell the bridge about prompts, permission requests and subagents. When the office is closed they do nothing.
+- `bridge/` (Node) runs each `claude` or `codex` in a real pseudo-terminal, keeps its screen in a terminal emulator, and sends changed rows to the office. It follows transcripts for subagents and outside sessions.
+- `plugin/` is the plugin for Claude Code and Codex. Its hooks tell the bridge about prompts, permission requests and subagents. When the office is closed they do nothing.
 - `office/` (Godot, C#) is the office.
 
 The bridge listens on 127.0.0.1 only and requires a random token, stored in `~/.ai-office/bridge.json`. Anyone who can read that file can type into your sessions. The layout, `boards.json` (the notes on whiteboards), settings, `wallet.json` (tokens earned), `robots.json` (your robots and what they have done) and `bridge.log` are in the same folder. An office from the time it was at the top of a tower moves to the ground floor with everything in it; the old file is kept as `layout.json.tower`.
 
-Outside sessions and subagent screens rely on files Claude Code keeps for itself (`~/.claude/sessions` and the transcripts), so a Claude Code update may change how those look. Consoles of sessions started in the office do not depend on them.
+Outside sessions and subagent screens rely on files Claude Code keeps for itself (`~/.claude/sessions` and the transcripts), and on the session files and locks in `~/.codex`, so an update of either may change how those look. Consoles of sessions started in the office do not depend on them.
 
 ## Tests
 
 ```
-cd bridge && npm test          # the bridge, with a stand-in for Claude Code
+cd bridge && npm test          # the bridge, with stand-ins for Claude Code and Codex
 node office/test/run.mjs       # the whole office, without opening a window or touching your mouse
 node office/test/run.mjs idle  # one part of it: smoke, crew, robots, desks, idle, building, shredder, painting or board
 ```

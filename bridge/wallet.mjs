@@ -1,10 +1,11 @@
-// The money of the office: tokens that Claude Code wrote on this computer, in the office or not. On the
+// The money of the office: tokens that Claude Code and Codex wrote on this computer, in the office or not. On the
 // way it also counts the commands that were run and the lines that were written, for the robots.
 // Counted from the transcripts, also for the time the office was closed. The office window keeps
 // track of what was spent; this side only ever adds.
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { SESSIONS, isTool, linesWritten, threadOf } from './codex.mjs';
 import { CLAUDE_HOME, OFFICE_HOME } from './paths.mjs';
 
 const MOST_AT_ONCE = 64 * 1024 * 1024;
@@ -29,9 +30,9 @@ export function linesAdded(name, input = {}) {
 }
 
 export class Wallet extends EventEmitter {
-  constructor(folder = path.join(CLAUDE_HOME, 'projects'), file = path.join(OFFICE_HOME, 'wallet.json')) {
+  constructor(folder = path.join(CLAUDE_HOME, 'projects'), file = path.join(OFFICE_HOME, 'wallet.json'), codexFolder = SESSIONS) {
     super();
-    this.folder = folder;
+    this.folders = { claude: folder, codex: codexFolder };
     this.file = file;
     /** Lines in tool calls that have no result yet. A call that is refused or fails adds none. */
     this.pending = new Map();
@@ -50,22 +51,25 @@ export class Wallet extends EventEmitter {
     this.since = Number.isFinite(saved?.since) ? saved.since : Date.now();
     /** For each transcript: how far it was read, and the last response with what was paid for it. */
     this.read = new Map(Object.entries(saved?.read ?? {}));
-    if (saved) return;
-    // What was used before there was an office does not count.
-    for (const { name, size } of this.transcripts()) this.read.set(name, { at: size });
+    if (saved?.codex) return;
+    // What was used before there was an office does not count, nor what Codex did before the office knew it.
+    for (const { name, size, harness } of this.transcripts()) if (!saved || harness === 'codex') this.read.set(name, { at: size });
     this.save();
   }
 
   transcripts() {
-    let names = [];
-    try { names = fs.readdirSync(this.folder, { recursive: true }); } catch { return []; }
     const all = [];
-    for (const name of names) {
-      if (!name.endsWith('.jsonl')) continue;
-      try {
-        const s = fs.statSync(path.join(this.folder, name));
-        all.push({ name, size: s.size, born: s.birthtimeMs });
-      } catch { /* deleted just now */ }
+    for (const [harness, folder] of Object.entries(this.folders)) {
+      let names = [];
+      try { names = fs.readdirSync(folder, { recursive: true }); } catch { continue; }
+      for (const name of names) {
+        if (harness === 'codex' ? !threadOf(name) : !name.endsWith('.jsonl')) continue;
+        const file = path.join(folder, name);
+        try {
+          const s = fs.statSync(file);
+          all.push({ name: harness === 'codex' ? `codex:${name}` : name, file, harness, size: s.size, born: s.birthtimeMs });
+        } catch { /* deleted just now */ }
+      }
     }
     return all;
   }
@@ -78,14 +82,14 @@ export class Wallet extends EventEmitter {
     for (const t of all) {
       const known = this.read.get(t.name) ?? { at: 0 };
       if (t.size === known.at) continue;
-      if (t.size < known.at) known.at = 0;
+      // Codex can write a file anew, with the same things in it.
+      if (t.size < known.at) known.at = t.harness === 'codex' ? t.size : 0;
       this.read.set(t.name, known);
       moved = true;
       const gain = { tokens: 0, commands: 0, lines: 0 };
       this.count(t, known, gain);
       if (!gain.tokens && !gain.commands && !gain.lines) continue;
-      const file = path.join(this.folder, t.name);
-      gains.set(file, { ...gain, kept: this.pays(file, gain) });
+      gains.set(t.file, { ...gain, kept: this.pays(t.file, gain) });
     }
     if (!moved) return;
     const present = new Set(all.map(t => t.name));
@@ -101,7 +105,7 @@ export class Wallet extends EventEmitter {
       let fd;
       let got = 0;
       try {
-        fd = fs.openSync(path.join(this.folder, t.name), 'r');
+        fd = fs.openSync(t.file, 'r');
         got = fs.readSync(fd, chunk, 0, chunk.length, known.at);
       } catch { return; } finally { if (fd !== undefined) fs.closeSync(fd); }
       const end = chunk.subarray(0, got).lastIndexOf(10) + 1;
@@ -116,7 +120,8 @@ export class Wallet extends EventEmitter {
         const to = chunk.indexOf(10, from);
         const line = chunk.subarray(from, to);
         from = to + 1;
-        if (line.includes('"usage"') || this.pending.size && line.includes('"tool_result"')) this.look(line, t, known, gain);
+        if (t.harness === 'codex') { if (line.includes('"token_usage_record"') || line.includes('"item_completed"')) this.lookCodex(line, t, known, gain); }
+        else if (line.includes('"usage"') || this.pending.size && line.includes('"tool_result"')) this.look(line, t, known, gain);
       }
     }
   }
@@ -151,11 +156,27 @@ export class Wallet extends EventEmitter {
     gain.tokens += worth - paid;
   }
 
+  /** Codex notes the usage of each response once, and what a tool has done when it is finished. */
+  lookCodex(line, t, known, gain) {
+    let entry;
+    try { entry = JSON.parse(line.toString('utf8')); } catch { return; }
+    const p = entry?.payload;
+    if (!p || Date.parse(entry.timestamp) < this.since || p.thread_id !== threadOf(t.name)) return;
+    if (entry.type === 'token_usage_record') {
+      if (known.id === p.response_id) return;
+      known.id = p.response_id;
+      gain.tokens += worthOf(p.usage);
+    } else if (p.type === 'item_completed' && isTool(p.item)) {
+      gain.commands++;
+      gain.lines += linesWritten(p.item);
+    }
+  }
+
   save() {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
       const next = `${this.file}.new`;
-      fs.writeFileSync(next, JSON.stringify({ earned: this.earned, since: this.since, read: Object.fromEntries(this.read) }));
+      fs.writeFileSync(next, JSON.stringify({ earned: this.earned, since: this.since, codex: true, read: Object.fromEntries(this.read) }));
       fs.renameSync(next, this.file);
     } catch (e) { console.error('wallet:', e.message); }
   }

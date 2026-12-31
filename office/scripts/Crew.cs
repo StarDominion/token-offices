@@ -241,6 +241,8 @@ public partial class Main
         w.Desk?.ShowConsole(w.Showing?.View);
         w.Desk?.ShowTabs(w.Tasks.Select(t => Robot.ColorOf(t.Data.State)).ToList(), w.Showing == null ? -1 : w.Tasks.IndexOf(w.Showing));
         w.Robot.ShowConsole(w.Showing?.View);
+        // It dresses for the task on its screen, and keeps that on when there is nothing left to do.
+        if (w.Showing is { } shown) w.Robot.Wear(RobotModel.LookFor(shown.Data.Harness));
         w.Robot.ShowRank(w.Data.Running > 1 ? $"{w.Data.Rank}  ·  {w.Data.Load}" : w.Data.Rank, w.Data.Prestige);
         // What needs the user goes first, whatever is on the screen.
         if ((w.Tasks.Find(t => t.Data.State == "attention") ?? w.Showing)?.Data is { } data && (data.State != "idle" || !WorksUnseen(w)))

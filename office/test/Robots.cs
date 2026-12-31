@@ -11,7 +11,7 @@ public partial class Robots : OfficeTest
 {
     protected override async Task Run()
     {
-        CheckModel();
+        CheckModels();
         await CheckTyping();
         await Until("robots arrive", () => Kind("watched").Length == 1 && Kind("sub").Length == 2, 20);
         var big = Kind("watched")[0];
@@ -46,20 +46,31 @@ public partial class Robots : OfficeTest
 
     }
 
-    /// <summary>The poses are worked out for these measures, so a new look must keep to them.</summary>
-    private void CheckModel()
+    private void CheckModels()
     {
-        var stand = new Node3D();
-        AddChild(stand);
-        var materials = RobotModel.Materials(new StandardMaterial3D(), new StandardMaterial3D());
-        Aabb Of(RobotModel.Part part) => RobotModel.Add(stand, part, materials).GetAabb();
+        Check(RobotModel.LookFor("codex") != RobotModel.LookFor("claude") && RobotModel.LookFor("something new") == RobotModel.LookFor("claude"), "Codex has a look of its own, and what is unknown gets the usual one");
+        foreach (var look in RobotModel.All) CheckModel(look);
+    }
+
+    /// <summary>The poses are worked out for these measures, so a new look must keep to them.</summary>
+    private void CheckModel(RobotModel.Look look)
+    {
+        var node = new MeshInstance3D();
+        AddChild(node);
+        var materials = look.Materials(new StandardMaterial3D(), new StandardMaterial3D());
+        Aabb Of(RobotModel.Part part)
+        {
+            look.Dress(node, part, materials);
+            return node.GetAabb();
+        }
         bool Near(float a, float b) => MathF.Abs(a - b) < 0.006f;
         foreach (var part in new[] { RobotModel.Part.LeftArm, RobotModel.Part.RightArm })
-            Check(Of(part) is var arm && Near(arm.Position.Y, -0.45f) && Near(arm.End.Z, 0.06f), $"{part}: the fist is where the poses expect it");
+            Check(Of(part) is var arm && Near(arm.Position.Y, -0.45f) && Near(arm.End.Z, 0.06f), $"{look.Name}, {part}: the fist is where the poses expect it");
         foreach (var part in new[] { RobotModel.Part.LeftLeg, RobotModel.Part.RightLeg })
-            Check(Of(part) is var leg && leg.Position.Y is > -0.491f and < -0.46f, $"{part}: the sole meets the floor");
-        Check(Of(RobotModel.Part.Torso).End.Z < 0.22f, "the backpack fits in front of the chair's back");
-        stand.QueueFree();
+            Check(Of(part) is var leg && leg.Position.Y is > -0.491f and < -0.46f, $"{look.Name}, {part}: the sole meets the floor");
+        Check(Of(RobotModel.Part.Torso).End.Z < 0.22f, $"{look.Name}: what is on the back fits in front of the chair's back");
+        Check(Of(RobotModel.Part.Head) is var head && Near(head.Position.X, -head.End.X) && head.Position.Y is > -0.18f and < -0.15f, $"{look.Name}: the head sits on the neck");
+        node.QueueFree();
     }
 
     private static Frame Rows(params (int Y, string Text)[] rows) => new()

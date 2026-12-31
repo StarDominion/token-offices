@@ -89,7 +89,7 @@ public partial class Plan : Node3D
     private readonly Dictionary<string, Sheet> _boards = new();
     private int _nextId = 1;
 
-    /// <summary>Tokens written by Claude Code so far, or null before the bridge has said so.</summary>
+    /// <summary>Tokens written by Claude Code and Codex so far, or null before the bridge has said so.</summary>
     public long? Earned;
     public long Spent { get; private set; } = -StartingMoney;
     /// <summary>What the robots cost that are here now. The bridge keeps them, so undoing building work leaves this alone.</summary>

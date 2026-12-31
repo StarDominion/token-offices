@@ -41,7 +41,7 @@ before(async () => {
   const fake = path.join(tmp, isWin ? 'claude.cmd' : 'claude');
   fs.writeFileSync(fake, isWin ? `@"${process.execPath}" "${path.join(here, 'fake-claude.mjs')}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${path.join(here, 'fake-claude.mjs')}" "$@"\n`, { mode: 0o755 });
   bridge = spawn(process.execPath, [path.join(here, '..', 'server.mjs')], {
-    env: { ...process.env, CLAUDECODE: '1', CLAUDE_CONFIG_DIR: claudeHome, AI_OFFICE_HOME: path.join(tmp, 'home'), AI_OFFICE_CLAUDE: fake },
+    env: { ...process.env, CLAUDECODE: '1', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: path.join(tmp, 'codex'), AI_OFFICE_HOME: path.join(tmp, 'home'), AI_OFFICE_CLAUDE: fake },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   const file = path.join(tmp, 'home', 'bridge.json');

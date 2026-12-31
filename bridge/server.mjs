@@ -1,17 +1,17 @@
-// The bridge between Claude Code and the 3D office. Listens on this computer only.
+// The bridge between Claude Code or Codex and the 3D office. Listens on this computer only.
 //   POST /hook   events from the plugin
 //   GET  /health is the bridge up?
 //   POST /stop   send everyone home, close the office and stop
 //   WS   /       the office itself
 // Every request needs the random token in ~/.ai-office/bridge.json. Whoever holds it can start
-// Claude sessions and type into them, so requests that come from a web page are refused outright.
+// sessions and type into them, so requests that come from a web page are refused outright.
 import fs from 'node:fs';
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { OFFICE_HOME, ROOT, STATE_FILE, findClaude } from './paths.mjs';
+import { OFFICE_HOME, ROOT, STATE_FILE } from './paths.mjs';
 import { Crew } from './crew.mjs';
-import { Office } from './office.mjs';
+import { HARNESSES, Office } from './office.mjs';
 import { listProjects } from './projects.mjs';
 import { Wallet } from './wallet.mjs';
 
@@ -50,6 +50,8 @@ const crew = new Crew();
 const office = new Office(crew);
 const wallet = new Wallet();
 const clients = new Set();
+/** Which kinds of agent can be started on this computer. */
+const installed = () => Object.fromEntries(Object.entries(HARNESSES).map(([id, h]) => [id, !!h.find()]));
 crew.isWatched = id => [...clients].some(ws => ws.focus === id);
 const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 const robots = () => ({ robots: crew.view(), price: crew.price });
@@ -59,7 +61,7 @@ const server = http.createServer((req, res) => {
   const reply = (code, body = {}) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
   if (!allowed(req)) return reply(403);
   if (req.method === 'GET' && req.url === '/health') {
-    return reply(200, { ok: true, pid: process.pid, claude: !!findClaude(), clients: clients.size, agents: [...office.agents.values()].map(a => office.view(a)) });
+    return reply(200, { ok: true, pid: process.pid, ...installed(), clients: clients.size, agents: [...office.agents.values()].map(a => office.view(a)) });
   }
   if (req.method === 'POST' && req.url === '/stop') {
     reply(200);
@@ -71,7 +73,7 @@ const server = http.createServer((req, res) => {
     let size = 0;
     req.on('data', d => { size += d.length; if (size > MAX_HOOK) req.destroy(); else parts.push(d); });
     req.on('end', () => {
-      try { office.hook(JSON.parse(Buffer.concat(parts).toString('utf8')), req.headers['x-office-agent']); } catch (e) { console.error('hook:', e.message); }
+      try { office.hook(JSON.parse(Buffer.concat(parts).toString('utf8')), req.headers['x-office-agent'], req.headers['x-office-harness']); } catch (e) { console.error('hook:', e.message); }
       reply(200);
     });
     return;
@@ -91,7 +93,7 @@ server.on('upgrade', (req, socket, head) => {
     });
     ws.on('error', e => console.error('client:', e.message));
     ws.on('message', data => { try { command(ws, JSON.parse(data)); } catch (e) { send(ws, { t: 'error', message: e.message }); } });
-    send(ws, { t: 'hello', claude: !!findClaude(), earned: wallet.earned, ...robots(), agents: [...office.agents.values()].map(a => office.view(a)) });
+    send(ws, { t: 'hello', ...installed(), earned: wallet.earned, ...robots(), agents: [...office.agents.values()].map(a => office.view(a)) });
     for (const a of office.agents.values()) send(ws, { t: 'screen', id: a.id, ...a.screen.frame(true) });
   });
 });

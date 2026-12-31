@@ -6,7 +6,7 @@ if (!health) console.log('The office is closed.');
 else {
   console.log(`The office is open with ${health.agents.length} agent(s).`);
   for (const a of health.agents) {
-    const kind = { managed: 'session', watched: 'session outside the office', sub: `${a.type} subagent` }[a.kind];
-    console.log(`- ${a.project}: ${a.title || 'untitled'} (${kind}), ${a.state}${a.activity ? `, ${a.activity}` : ''}`);
+    const kind = { managed: 'session', watched: 'session outside the office', sub: a.type === 'subagent' ? a.type : `${a.type} subagent` }[a.kind];
+    console.log(`- ${a.project}: ${a.title || 'untitled'} (${a.harness === 'codex' ? 'Codex' : 'Claude Code'} ${kind}), ${a.state}${a.activity ? `, ${a.activity}` : ''}`);
   }
 }

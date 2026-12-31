@@ -3,12 +3,21 @@ using System.Text.Json;
 
 namespace AiOffice;
 
+/// <summary>The programs that agents run in, by the names that the bridge has for them.</summary>
+public static class Harness
+{
+    public static readonly string[] All = ["claude", "codex"];
+    public static string Name(string id) => id == "codex" ? "Codex" : "Claude Code";
+}
+
 /// <summary>What the bridge says about one agent.</summary>
 public sealed class AgentData
 {
     public string Id { get; set; } = "";
     /// <summary>"managed" runs in the office, "watched" runs elsewhere, "sub" is a subagent of either.</summary>
     public string Kind { get; set; } = "";
+    /// <summary>What it runs in, see <see cref="AiOffice.Harness"/>.</summary>
+    public string Harness { get; set; } = "claude";
     public string Parent { get; set; } = "";
     public string Cwd { get; set; } = "";
     public string Project { get; set; } = "";
@@ -71,6 +80,7 @@ public sealed class SessionData
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
     public double Time { get; set; }
+    public string Harness { get; set; } = "claude";
 }
 
 /// <summary>Neighbouring characters with the same look. Width is the number of cells each one takes.</summary>

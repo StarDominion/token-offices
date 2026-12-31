@@ -6,7 +6,7 @@ using Godot;
 namespace AiOffice;
 
 /// <summary>What the user asked for in the "new agent" dialog.</summary>
-public sealed record SessionRequest(string Cwd, string Prompt, string? Resume);
+public sealed record SessionRequest(string Cwd, string Prompt, string? Resume, string Harness);
 
 /// <summary>Everything drawn on top of the office: the roster, build catalogue, desk bar and dialogs.</summary>
 public partial class Hud : CanvasLayer
@@ -18,6 +18,8 @@ public partial class Hud : CanvasLayer
     /// <summary>These come with the id of a robot.</summary>
     public event Action<string>? RobotChosen, NewTask, LetGo;
     public event Action<SessionRequest>? StartSession;
+    /// <summary>The user prefers this one for new conversations.</summary>
+    public event Action<string>? HarnessChosen;
     public event Action<Tool>? ToolChosen;
     /// <summary>One storey up (1) or down (-1).</summary>
     public event Action<int>? StoreyChanged;
@@ -58,6 +60,12 @@ public partial class Hud : CanvasLayer
     private readonly Dictionary<Category, (Button Tab, Control Page)> _pages = new();
     private long? _balance;
     private List<ProjectData> _projects = new();
+    private HBoxContainer _harnessRow = null!;
+    private readonly Dictionary<string, Button> _harnesses = new();
+    /// <summary>What new conversations run in.</summary>
+    private string _harness = "claude";
+    /// <summary>There is more than one, so it has to be said which is meant.</summary>
+    private bool _severalHarnesses;
     private string _deskAgent = "", _deskWorker = "";
     private Label _cardName = null!, _cardRank = null!, _cardFacts = null!, _cardNumbers = null!;
     private ProgressBar _cardProgress = null!;
@@ -226,7 +234,7 @@ public partial class Hud : CanvasLayer
         row.AddChild(_storey = MakeText("", 14, Muted));
         row.AddChild(MakeButton("▲", "One storey up (Page Up)", () => StoreyChanged?.Invoke(1)));
         _money = MakeText("", 16, Gold);
-        _money.TooltipText = "Tokens to build with. Every token that Claude Code writes on this computer is added,\nless 25% for each extra task that a robot does at the same time.\nWhat it reads does not count.";
+        _money.TooltipText = "Tokens to build with. Every token that Claude Code or Codex writes on this computer is added,\nless 25% for each extra task that a robot does at the same time.\nWhat it reads does not count.";
         _money.MouseFilter = Control.MouseFilterEnum.Stop;
         row.AddChild(_money);
         _summary = MakeText("Opening the office…", 15, Muted);
@@ -349,7 +357,7 @@ public partial class Hud : CanvasLayer
             foreach (var a in tasks)
             {
                 var task = a.Id;
-                AddEntry(a.IsSub ? 44 : 28, a.State == "attention" ? MakeBadge(a.Asks ? "?" : "!") : MakeDot(Robot.ColorOf(a.State)), a.IsSub ? a.Type : a.Project, Describe(a),
+                AddEntry(a.IsSub ? 44 : 28, a.State == "attention" ? MakeBadge(a.Asks ? "?" : "!") : MakeDot(Robot.ColorOf(a.State)), a.IsSub ? a.Type : Heading(a), Describe(a),
                     null, a.State == "attention" ? new Color(1, 0.7f, 0.3f, 0.16f) : Colors.Transparent, () => AgentChosen?.Invoke(task));
             }
         }
@@ -363,6 +371,9 @@ public partial class Hud : CanvasLayer
         if (waiting > 0) parts.Insert(0, NeedYou(waiting));
         SetStatus(string.Join("  ·  ", parts), waiting > 0 ? Robot.ColorOf("attention") : Muted);
     }
+
+    /// <summary>The project that an agent works on, and what it runs in if that could be several things.</summary>
+    private string Heading(AgentData a) => _severalHarnesses ? $"{a.Project}  ·  {Harness.Name(a.Harness)}" : a.Project;
 
     /// <summary>What an agent is doing, in a few words.</summary>
     public static string Describe(AgentData a)
@@ -505,7 +516,7 @@ public partial class Hud : CanvasLayer
         (_deskAgent, _deskWorker) = (a.Id, robot.Id);
         _deskRobot.Text = $"{robot.Name}  ·  {robot.Rank}";
         _deskDot.AddThemeStyleboxOverride("panel", Fill(Robot.ColorOf(a.State), 5, 0));
-        _deskTitle.Text = a.IsSub ? $"{a.Type} · {a.Project}" : a.Project;
+        _deskTitle.Text = a.IsSub ? $"{a.Type} · {a.Project}" : Heading(a);
         var keys = a.IsManaged
             ? "Shift+Enter new line  ·  drag to copy  ·  Ctrl+Tab next task  ·  Shift+Esc leave"
             : "Read-only  ·  scroll to look back  ·  Ctrl+Tab next task  ·  Esc leave";
@@ -624,6 +635,21 @@ public partial class Hud : CanvasLayer
         _projectList = MakeList(lists, "Project", 330);
         _projectList.ItemSelected += index => ShowSessions((int)index);
         _sessionList = MakeList(lists, "Conversation", 470);
+        _sessionList.ItemSelected += _ => ShowHarness();
+        _harnessRow = Row(column, 8);
+        _harnessRow.AddChild(MakeText("Works with", 13, Muted));
+        foreach (var id in Harness.All)
+        {
+            var b = MakeButton(Harness.Name(id), "", () =>
+            {
+                _harness = id;
+                ShowHarness();
+                HarnessChosen?.Invoke(id);
+            });
+            b.ToggleMode = true;
+            _harnessRow.AddChild(b);
+            _harnesses[id] = b;
+        }
         _task = new LineEdit { PlaceholderText = "First task (optional)" };
         _task.TextSubmitted += _ => Submit();
         column.AddChild(_task);
@@ -807,13 +833,43 @@ public partial class Hud : CanvasLayer
         ShowSessions(0);
     }
 
+    /// <summary>Tells which harnesses there are on this computer, and which of them the user chose last.</summary>
+    public void SetHarnesses(IReadOnlyList<string> installed, string preferred)
+    {
+        _severalHarnesses = installed.Count > 1;
+        _harness = installed.Contains(preferred) ? preferred : installed.FirstOrDefault("claude");
+        _harnessRow.Visible = _severalHarnesses;
+        ShowHarness();
+    }
+
+    /// <summary>A conversation goes on in what it was started with. For a new one there is a choice.</summary>
+    private void ShowHarness()
+    {
+        var own = Picked()?.Session?.Harness;
+        foreach (var (id, b) in _harnesses)
+        {
+            b.SetPressedNoSignal(id == (own ?? _harness));
+            b.Disabled = own != null && id != own;
+        }
+    }
+
+    /// <summary>The project that is selected, with the conversation unless it is to be a new one.</summary>
+    private (ProjectData Project, SessionData? Session)? Picked()
+    {
+        if (_projectList.GetSelectedItems() is not [var picked] || picked >= _projects.Count) return null;
+        var project = _projects[picked];
+        var session = _sessionList.GetSelectedItems().FirstOrDefault();
+        return (project, session > 0 ? project.Sessions[session - 1] : null);
+    }
+
     private void ShowSessions(int project)
     {
         if (project >= _projects.Count) return;
         _sessionList.Clear();
         _sessionList.AddItem("Start a new conversation");
-        foreach (var s in _projects[project].Sessions) _sessionList.AddItem($"{s.Title}   {Ago(s.Time)}");
+        foreach (var s in _projects[project].Sessions) _sessionList.AddItem($"{s.Title}   {Ago(s.Time)}{(_severalHarnesses ? $"  ·  {Harness.Name(s.Harness)}" : "")}");
         _sessionList.Select(0);
+        ShowHarness();
         _start.Disabled = false;
     }
 
@@ -827,12 +883,9 @@ public partial class Hud : CanvasLayer
 
     public void Submit()
     {
-        var picked = _projectList.GetSelectedItems();
-        if (picked.Length == 0 || picked[0] >= _projects.Count || _start.Disabled) return;
-        var project = _projects[picked[0]];
-        var session = _sessionList.GetSelectedItems().FirstOrDefault();
+        if (_start.Disabled || Picked() is not var (project, session)) return;
         CloseDialog();
-        StartSession?.Invoke(new(project.Cwd, _task.Text, session > 0 ? project.Sessions[session - 1].Id : null));
+        StartSession?.Invoke(new(project.Cwd, _task.Text, session?.Id, session?.Harness ?? _harness));
     }
 
     /// <summary>Asks a question. Cancel is always offered beside the given choices.</summary>

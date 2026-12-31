@@ -1,6 +1,7 @@
-// Lists the projects Claude Code has worked in, with their recent sessions.
+// Lists the projects Claude Code and Codex have worked in, with their recent sessions.
 import fs from 'node:fs';
 import path from 'node:path';
+import { listCodexProjects } from './codex.mjs';
 import { CLAUDE_HOME } from './paths.mjs';
 
 const PROJECTS = path.join(CLAUDE_HOME, 'projects');
@@ -23,6 +24,18 @@ const lastMatch = (text, key) => {
 };
 
 export function listProjects(sessionsPer = 6) {
+  const all = new Map();
+  for (const project of [...listClaudeProjects(sessionsPer), ...listCodexProjects(sessionsPer)]) {
+    const key = process.platform === 'win32' ? project.cwd.toLowerCase() : project.cwd;
+    const same = all.get(key);
+    if (!same) { all.set(key, project); continue; }
+    same.time = Math.max(same.time, project.time);
+    same.sessions = [...same.sessions, ...project.sessions].sort((a, b) => b.time - a.time).slice(0, sessionsPer);
+  }
+  return [...all.values()].sort((a, b) => b.time - a.time);
+}
+
+function listClaudeProjects(sessionsPer) {
   const byCwd = new Map();
   let dirs = [];
   try { dirs = fs.readdirSync(PROJECTS, { withFileTypes: true }).filter(d => d.isDirectory()); } catch { return []; }
@@ -43,13 +56,13 @@ export function listProjects(sessionsPer = 6) {
         cwd ||= lastMatch(slice(f.file, 256 * 1024, false), 'cwd') || lastMatch(tail, 'cwd');
       } catch { continue; }
       const title = lastMatch(tail, 'customTitle') || lastMatch(tail, 'aiTitle') || lastMatch(tail, 'lastPrompt');
-      if (title) sessions.push({ id: f.id, title: title.replace(/\s+/g, ' ').slice(0, 80), time: Math.round(f.time / 1000) });
+      if (title) sessions.push({ id: f.id, title: title.replace(/\s+/g, ' ').slice(0, 80), time: Math.round(f.time / 1000), harness: 'claude' });
     }
     if (!cwd || !fs.existsSync(cwd)) continue;
     const key = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
     if (!byCwd.has(key)) byCwd.set(key, { cwd, name: path.basename(cwd), time: Math.round(files[0].time / 1000), sessions });
   }
-  return [...byCwd.values()].sort((a, b) => b.time - a.time);
+  return [...byCwd.values()];
 }
 
 /** The transcript file of a session, wherever its project folder is. */

@@ -162,5 +162,43 @@ public partial class Smoke : OfficeTest
         }
         await Until("a session can be ended", () => Kind("managed").Length == 0);
         Check(worker is { Tasks.Count: 0, Showing: null, Desk: not null } && worker.Desk.Occupant == worker.Data.Id, "and its robot stays at its desk");
+        await CheckCodex();
+    }
+
+    /// <summary>A session can run in Codex as well, and shows that by what its robot looks like.</summary>
+    private async Task CheckCodex()
+    {
+        async Task Open()
+        {
+            Press(Key.N, 'n');
+            await Until("the project list fills", () => _office.Hud.ProjectCount > 0 && !Buttons("Start")[0].Disabled);
+        }
+        ItemList Conversations() => _office.Hud.FindChildren("*", "ItemList", true, false).Cast<ItemList>().Last(l => l.IsVisibleInTree());
+        Button Of(string name) => Buttons(name).Single();
+
+        await Open();
+        Check(Of("Claude Code").ButtonPressed && !Of("Codex").ButtonPressed, "a new conversation runs in Claude Code at first");
+        Conversations().Select(1);
+        Conversations().EmitSignal(ItemList.SignalName.ItemSelected, 1);
+        Check(Of("Codex").Disabled && Of("Claude Code").ButtonPressed, "an earlier one goes on in what it was started with");
+        Conversations().Select(0);
+        Conversations().EmitSignal(ItemList.SignalName.ItemSelected, 0);
+        Of("Codex").EmitSignal(BaseButton.SignalName.Pressed);
+        Check(Of("Codex").ButtonPressed && !Of("Claude Code").ButtonPressed, "Codex can be chosen for a new one");
+        _office.Hud.Submit();
+        await Until("Codex starts at a desk", () => Kind("managed") is [var a] && a.View.AllText().Contains("fake codex"));
+        var codex = Kind("managed")[0];
+        Check(codex.Data.Harness == "codex" && codex.Robot.Look == RobotModel.LookFor("codex"), "and its robot looks the part");
+        Check(_office.Crew.Values.Where(w => w.Showing is { Data.Harness: "claude" }).All(w => w.Robot.Look == RobotModel.LookFor("claude")), "the others look as they did");
+        foreach (var c in "hi") Press(Key.A + (c - 'a'), c);
+        Press(Key.Enter);
+        await Until("it answers", () => codex.View.AllText().Contains("did hi") && codex.Data is { State: "idle", Title: "hi" });
+
+        Press(Key.Escape, shift: true);
+        await Open();
+        Check(Of("Codex").ButtonPressed, "the choice is remembered");
+        _office.Hud.CloseDialog();
+        _office.Bridge.Send(new { t = "close", id = codex.Data.Id });
+        await Until("it ends", () => Kind("managed").Length == 0);
     }
 }

@@ -88,7 +88,8 @@ public partial class Main : Node3D
         Hud.NewTask += OpenNewAgent;
         Hud.LetGo += AskToLetGo;
         Hud.ContinueCopy += ContinueCopy;
-        Hud.StartSession += r => Bridge.Send(new { t = "spawn", cwd = r.Cwd, prompt = r.Prompt, resume = r.Resume, robot = _newAgentRobot });
+        Hud.StartSession += r => Bridge.Send(new { t = "spawn", cwd = r.Cwd, prompt = r.Prompt, resume = r.Resume, harness = r.Harness, robot = _newAgentRobot });
+        Hud.HarnessChosen += harness => SaveSetting("harness", harness);
         Hud.ItemChosen += Builder.Take;
         Hud.ToolChosen += Builder.Use;
         Builder.Chosen += Hud.ShowChoice;
@@ -232,7 +233,9 @@ public partial class Main : Node3D
         switch (m.GetProperty("t").GetString())
         {
             case "hello":
-                if (!Read<bool>("claude")) Hud.Toast("Claude Code was not found on this computer, so new agents cannot start.", 12);
+                var installed = Harness.All.Where(h => m.TryGetProperty(h, out var found) && found.GetBoolean()).ToList();
+                Hud.SetHarnesses(installed, _settings.GetValue("office", "harness", "").AsString());
+                if (installed.Count == 0) Hud.Toast("Neither Claude Code nor Codex was found on this computer, so new agents cannot start.", 12);
                 // A bridge from before robots were hired is still running if agents stayed in the office.
                 if (m.TryGetProperty("robots", out _))
                 {
@@ -291,9 +294,9 @@ public partial class Main : Node3D
         Hud.SetStatus("Reconnecting…");
     }
 
-    private void SaveSetting(string name, bool on)
+    private void SaveSetting(string name, Variant value)
     {
-        _settings.SetValue("office", name, on);
+        _settings.SetValue("office", name, value);
         Directory.CreateDirectory(Bridge.Home);
         _settings.Save(SettingsFile);
     }
@@ -369,7 +372,7 @@ public partial class Main : Node3D
 
     private void ContinueCopy(string id)
     {
-        if (Agents.TryGetValue(id, out var a)) Bridge.Send(new { t = "spawn", cwd = a.Data.Cwd, resume = a.Data.Session, fork = true });
+        if (Agents.TryGetValue(id, out var a)) Bridge.Send(new { t = "spawn", cwd = a.Data.Cwd, resume = a.Data.Session, harness = a.Data.Harness, fork = true });
     }
 
     public void EndSession(string id)

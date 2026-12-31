@@ -159,6 +159,14 @@ export class Crew extends EventEmitter {
     this.settle(a);
   }
 
+  /** A task got its own id only after it was given to a robot. */
+  rename(a, session) {
+    this.open.delete(keyOf(a));
+    a.session = session;
+    this.open.set(keyOf(a), a.robot);
+    this.save();
+  }
+
   /** A task has ended, or was only taken out of the office. */
   release(a, ended = true) {
     if (!this.tasks.delete(a)) return;

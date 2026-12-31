@@ -1,8 +1,8 @@
-// Runs the tests without a window, each against a private bridge and a stand-in for Claude Code.
+// Runs the tests without a window, each against a private bridge and stand-ins for Claude Code and Codex.
 //   node office/test/run.mjs            all of them, at the same time
 //   node office/test/run.mjs robots     only one: smoke, crew, robots, desks, idle, building, shredder, painting or board
 // Never opens a window, moves the mouse or takes keyboard input.
-// Uses no Claude usage and touches neither ~/.claude nor ~/.ai-office.
+// Uses no Claude or Codex usage and touches none of ~/.claude, ~/.codex and ~/.ai-office.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -99,7 +99,9 @@ if (scene === 'painting') {
   fs.writeFileSync(path.join(home, 'pictures', crypto.createHash('sha256').update(GONE).digest('hex').toUpperCase()), PNG);
 }
 const run = spawn(godot, ['--headless', '--path', path.join(ROOT, 'office'), `res://test/${scene}.tscn`], {
-  env: { ...process.env, AI_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: claudeHome, AI_OFFICE_CLAUDE: claude, TEST_PICTURES: `http://127.0.0.1:${site.address()?.port}` },
+  env: { ...process.env, AI_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: path.join(tmp, 'codex'), AI_OFFICE_CLAUDE: claude,
+    AI_OFFICE_CODEX: path.join(ROOT, 'bridge', 'test', 'fake-codex.mjs'), TEST_PICTURES: `http://127.0.0.1:${site.address()?.port}`,
+  },
   stdio: ['ignore', 'inherit', 'inherit'],
 });
 const timer = setTimeout(() => { console.log('FAIL timed out'); run.kill(); }, 75_000);

@@ -1,7 +1,7 @@
 {
   "name": "ai-office",
   "owner": { "name": "StarDominion" },
-  "description": "A 3D office for your Claude Code sessions",
+  "description": "A 3D office for your Claude Code and Codex sessions",
   "plugins": [
     {
       "name": "ai-office",

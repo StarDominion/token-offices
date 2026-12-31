@@ -35,7 +35,7 @@ async function office(t, { inTerminal = true } = {}) {
   fs.mkdirSync(home);
   const fake = path.join(tmp, isWin ? 'claude.cmd' : 'claude');
   fs.writeFileSync(fake, isWin ? `@"${process.execPath}" "${path.join(here, 'fake-claude.mjs')}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${path.join(here, 'fake-claude.mjs')}" "$@"\n`, { mode: 0o755 });
-  const env = { ...process.env, AI_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: path.join(tmp, 'claude'), AI_OFFICE_CLAUDE: fake, AI_OFFICE_GAME: path.join(here, 'fake-game.mjs') };
+  const env = { ...process.env, AI_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: path.join(tmp, 'claude'), CODEX_HOME: path.join(tmp, 'codex'), AI_OFFICE_CLAUDE: fake, AI_OFFICE_GAME: path.join(here, 'fake-game.mjs') };
   const o = { home, text: '', ended: false };
   o.run = () => {
     o.ended = false;

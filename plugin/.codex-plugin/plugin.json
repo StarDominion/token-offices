@@ -1,0 +1,8 @@
+{
+  "name": "ai-office",
+  "version": "0.1.0",
+  "description": "Shows this session and its subagents as robots at desks in the 3D office",
+  "author": { "name": "StarDominion" },
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json"
+}

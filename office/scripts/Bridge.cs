@@ -5,7 +5,7 @@ using Godot;
 
 namespace AiOffice;
 
-/// <summary>Connection to the Node process that runs the Claude Code sessions. Starts it when needed.</summary>
+/// <summary>Connection to the Node process that runs the sessions of Claude Code and Codex. Starts it when needed.</summary>
 public partial class Bridge : Node
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

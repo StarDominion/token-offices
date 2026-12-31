@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace AiOffice;
 
-/// <summary>The currency of the office is the tokens that Claude Code writes.</summary>
+/// <summary>The currency of the office is the tokens that Claude Code and Codex write.</summary>
 public static class Money
 {
     /// <summary>An amount in three digits or so: 950, 12.4k, 300k, 1.25M.</summary>

@@ -56,6 +56,9 @@ public partial class Robot : Node3D
     private Node3D _body = null!, _torso = null!, _head = null!, _mug = null!, _book = null!;
     private readonly Node3D[] _arms = new Node3D[2], _legs = new Node3D[2];
     private readonly MeshInstance3D[] _eyes = new MeshInstance3D[2];
+    private readonly Dictionary<RobotModel.Part, MeshInstance3D> _parts = new();
+    /// <summary>What it looks like now.</summary>
+    public RobotModel.Look? Look { get; private set; }
     private readonly StandardMaterial3D _glow = new() { EmissionEnabled = true, EmissionEnergyMultiplier = 1.3f };
     private Node3D _sign = null!;
     private Label3D _name = null!, _doing = null!, _rank = null!, _thought = null!, _alertMark = null!;
@@ -74,11 +77,30 @@ public partial class Robot : Node3D
         return r;
     }
 
+    private MeshInstance3D AddPart(Node3D joint, RobotModel.Part part)
+    {
+        var node = _parts[part] = new MeshInstance3D();
+        joint.AddChild(node);
+        return node;
+    }
+
+    /// <summary>Changes what the robot looks like. Its own colour stays, and so does whatever it is doing.</summary>
+    public void Wear(RobotModel.Look look)
+    {
+        if (look == Look) return;
+        var first = Look == null;
+        Look = look;
+        var materials = look.Materials(Catalog.Paint(_color, 0.35f, 0.1f), _glow);
+        foreach (var (part, node) in _parts) look.Dress(node, part, materials);
+        if (first || !IsInsideTree()) return;
+        _body.Scale = Vector3.One * 0.8f;
+        CreateTween().TweenProperty(_body, "scale", Vector3.One, 0.35).SetTrans(Tween.TransitionType.Back).SetEase(Tween.EaseType.Out);
+    }
+
     private void Build(Color color)
     {
         var paint = Catalog.Paint(color, 0.35f, 0.1f);
         var shell = Catalog.Paint(new("eef1f6"), 0.35f);
-        var materials = RobotModel.Materials(paint, _glow);
         var root = new Node3D();
         AddChild(root);
         _body = root;
@@ -86,26 +108,26 @@ public partial class Robot : Node3D
         // The origin is at the hips: sitting puts them on the chair, standing lifts them by the legs.
         _torso = new Node3D();
         root.AddChild(_torso);
-        RobotModel.Add(_torso, RobotModel.Part.Torso, materials);
+        AddPart(_torso, RobotModel.Part.Torso);
 
         _head = new Node3D { Position = new(0, 0.68f, 0) };
         _torso.AddChild(_head);
-        RobotModel.Add(_head, RobotModel.Part.Head, materials);
+        AddPart(_head, RobotModel.Part.Head);
 
         for (var i = 0; i < 2; i++)
         {
             var side = i == 0 ? -1f : 1f;
-            _eyes[i] = RobotModel.Add(_head, RobotModel.Part.Eye, materials);
-            _eyes[i].Position = new(side * 0.075f, 0.005f, -0.171f);
+            _eyes[i] = AddPart(_head, i == 0 ? RobotModel.Part.LeftEye : RobotModel.Part.RightEye);
 
             _arms[i] = new Node3D { Position = new(side * 0.225f, 0.38f, 0) };
             _torso.AddChild(_arms[i]);
-            RobotModel.Add(_arms[i], i == 0 ? RobotModel.Part.LeftArm : RobotModel.Part.RightArm, materials);
+            AddPart(_arms[i], i == 0 ? RobotModel.Part.LeftArm : RobotModel.Part.RightArm);
 
             _legs[i] = new Node3D { Position = new(side * 0.09f, 0.02f, 0) };
             root.AddChild(_legs[i]);
-            RobotModel.Add(_legs[i], i == 0 ? RobotModel.Part.LeftLeg : RobotModel.Part.RightLeg, materials);
+            AddPart(_legs[i], i == 0 ? RobotModel.Part.LeftLeg : RobotModel.Part.RightLeg);
         }
+        Wear(RobotModel.LookFor(""));
 
         _mug = new Node3D { Position = new(0, -0.41f, 0), Visible = false };
         _arms[1].AddChild(_mug);

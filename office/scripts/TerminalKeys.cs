@@ -28,7 +28,7 @@ public static class TerminalKeys
         var mods = 1 + (e.ShiftPressed ? 1 : 0) + (e.AltPressed ? 2 : 0) + (ctrl ? 4 : 0);
         switch (e.Keycode)
         {
-            // Escape + return is how Claude Code recognises "new line, do not send yet".
+            // Escape + return is how Claude Code and Codex recognise "new line, do not send yet".
             case Key.Enter or Key.KpEnter: return mods > 1 ? Esc + "\r" : "\r";
             case Key.Backspace: return ctrl ? "\u0017" : e.AltPressed ? Esc + "\u007f" : "\u007f";
             case Key.Tab: return e.ShiftPressed ? Esc + "[Z" : "\t";
